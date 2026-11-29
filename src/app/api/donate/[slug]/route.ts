@@ -85,6 +85,16 @@ export async function POST(
       return notFound("Fundraiser not found or inactive");
     }
 
+    // sponsorshipLevelId comes from a public request body, so confirm it
+    // belongs to this fundraiser rather than to some other campaign.
+    if (sponsorshipLevelId) {
+      const level = await prisma.sponsorshipLevel.findFirst({
+        where: { id: sponsorshipLevelId, fundraiserId: fundraiser.id },
+        select: { id: true },
+      });
+      if (!level) return badRequest("Invalid sponsorship level");
+    }
+
     // Check for connected Stripe account
     const integration = await prisma.integrationToken.findUnique({
       where: {

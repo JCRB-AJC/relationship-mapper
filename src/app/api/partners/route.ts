@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createPartnerSchema } from "@/lib/validations";
 import { handleApiError } from "@/lib/api-error";
 import { getOfficeFilterFromRequest } from "@/lib/office-filter";
@@ -37,6 +38,11 @@ export async function POST(request: Request) {
 
   try {
     const data = validation.data;
+
+    const refs = await requireOfficeAccessAll([
+      ["person", data.existingPeopleId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     // System admins can specify officeId; others get their own
     const officeId =

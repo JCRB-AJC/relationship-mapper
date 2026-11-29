@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { requireOfficeAccess } from "./office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "./office-scope";
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -17,6 +17,9 @@ vi.mock("@/lib/prisma", () => ({
     happeningResponse: { findUnique: vi.fn() },
     donation: { findUnique: vi.fn() },
     eventInvite: { findUnique: vi.fn() },
+    sponsorshipLevel: { findUnique: vi.fn() },
+    tag: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn() },
     office: { findUnique: vi.fn() },
   },
 }));
@@ -247,6 +250,109 @@ describe("requireOfficeAccess", () => {
     });
 
     const result = await requireOfficeAccess("connection", "c1", "read");
+
+    expect(status(result)).toBe(404);
+  });
+
+  it("resolves a tag's office directly", async () => {
+    (prisma.tag.findUnique as unknown as MockFn).mockResolvedValue({
+      officeId: OTHER_OFFICE,
+    });
+
+    const result = await requireOfficeAccess("tag", "t1", "write");
+
+    expect(status(result)).toBe(404);
+  });
+
+  it("resolves a user's office directly", async () => {
+    (prisma.user.findUnique as unknown as MockFn).mockResolvedValue({
+      officeId: OTHER_OFFICE,
+    });
+
+    const result = await requireOfficeAccess("user", "u1", "write");
+
+    expect(status(result)).toBe(404);
+  });
+
+  it("resolves a sponsorship level's office through its fundraiser", async () => {
+    (prisma.sponsorshipLevel.findUnique as unknown as MockFn).mockResolvedValue({
+      fundraiser: { officeId: OWN_OFFICE },
+    });
+
+    const result = await requireOfficeAccess("sponsorshipLevel", "s1", "write");
+
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("requireOfficeAccessAll", () => {
+  it("skips null and undefined references without querying", async () => {
+    const result = await requireOfficeAccessAll([
+      ["person", null],
+      ["partner", undefined],
+      ["tag", []],
+    ]);
+
+    expect(result.ok).toBe(true);
+    expect(prisma.people.findUnique).not.toHaveBeenCalled();
+    expect(prisma.partner.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("allows a body whose references are all in the caller's office", async () => {
+    (prisma.people.findUnique as unknown as MockFn).mockResolvedValue({
+      officeId: OWN_OFFICE,
+    });
+    (prisma.partnerRole.findUnique as unknown as MockFn).mockResolvedValue({
+      partner: { officeId: OWN_OFFICE },
+    });
+
+    const result = await requireOfficeAccessAll([
+      ["person", "pe1"],
+      ["partnerRole", "pr1"],
+    ]);
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects the whole body when any one reference is another office's", async () => {
+    (prisma.people.findUnique as unknown as MockFn).mockResolvedValue({
+      officeId: OWN_OFFICE,
+    });
+    (prisma.partnerRole.findUnique as unknown as MockFn).mockResolvedValue({
+      partner: { officeId: OTHER_OFFICE },
+    });
+
+    const result = await requireOfficeAccessAll([
+      ["person", "pe1"],
+      ["partnerRole", "pr1"],
+    ]);
+
+    expect(status(result)).toBe(404);
+  });
+
+  it("checks every element of an array reference such as tagIds", async () => {
+    (prisma.tag.findUnique as unknown as MockFn).mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve({
+          officeId: where.id === "bad" ? OTHER_OFFICE : OWN_OFFICE,
+        })
+    );
+
+    const result = await requireOfficeAccessAll([
+      ["tag", ["good", "bad"]],
+    ]);
+
+    expect(status(result)).toBe(404);
+    expect(prisma.tag.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it("defaults to write mode, so a shared resource is still refused across offices in All Offices view", async () => {
+    viewingAllOffices(true);
+    (prisma.people.findUnique as unknown as MockFn).mockResolvedValue({
+      officeId: OTHER_OFFICE,
+    });
+
+    const result = await requireOfficeAccessAll([["person", "pe1"]]);
 
     expect(status(result)).toBe(404);
   });

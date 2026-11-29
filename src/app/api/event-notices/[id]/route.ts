@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, updateEventNoticeSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { getOfficeFilter } from "@/lib/office-filter";
@@ -20,6 +21,13 @@ export async function PUT(
     const officeFilter = await getOfficeFilter();
     const existing = await prisma.eventNotice.findFirst({ where: { id, ...officeFilter } });
     if (!existing) return notFound("Notice not found");
+
+    // The notice is office-scoped above, but the event it is being pointed at
+    // comes from the body.
+    const refs = await requireOfficeAccessAll([
+      ["event", validation.data.eventId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     const notice = await prisma.eventNotice.update({
       where: { id },

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createPeopleSchema } from "@/lib/validations";
 import { handleApiError } from "@/lib/api-error";
 import { getOfficeFilterFromRequest } from "@/lib/office-filter";
@@ -62,6 +63,14 @@ export async function POST(request: Request) {
 
   try {
     const data = validation.data;
+
+    // assignedToId points at a User, which is office-owned, so without this
+    // a person could be assigned to a user in another office.
+    // communicationMethodId is a global lookup and needs no check.
+    const refs = await requireOfficeAccessAll([
+      ["user", data.assignedToId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     // System admins can specify officeId; others get their own
     const officeId =

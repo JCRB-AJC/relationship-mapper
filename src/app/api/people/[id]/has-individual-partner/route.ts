@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 
 export async function GET(
   _request: Request,
@@ -10,6 +11,8 @@ export async function GET(
   if (!authResult.success) return authResult.response;
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("person", id, "read");
+    if (!scope.ok) return scope.response;
 
     const partnerRole = await prisma.partnerRole.findFirst({
       where: {

@@ -21,8 +21,10 @@ export async function POST(request: Request) {
 
     if (action === "link" && existingPersonId) {
       // Add Zeffy's email to the existing person so future syncs match correctly
-      const existing = await prisma.people.findUnique({
-        where: { id: existingPersonId },
+      // Scoped to the session's office: this writes an email address onto the
+      // person, so an unscoped lookup let it target another office's record.
+      const existing = await prisma.people.findFirst({
+        where: { id: existingPersonId, officeId },
         select: { email1: true, email2: true },
       });
       if (!existing) return NextResponse.json({ error: "Person not found" }, { status: 404 });
