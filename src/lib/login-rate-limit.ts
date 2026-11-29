@@ -71,6 +71,28 @@ export type RateLimitResult = {
 
 const ALLOWED: RateLimitResult = { limited: false, retryAfterMinutes: 0 };
 
+/**
+ * The limiter fails open, so a fault here is invisible except in the logs.
+ * A missing table is not a transient outage — it means brute-force
+ * protection is simply not running — so it gets a message that says exactly
+ * that, rather than being reported as a database hiccup.
+ *
+ * P2021 is Prisma's "table does not exist in the current database".
+ */
+function describeLimiterFailure(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code;
+
+  if (code === "P2021") {
+    return (
+      "BRUTE-FORCE PROTECTION IS NOT ACTIVE: the login_attempt table is " +
+      "missing from this database, so password attempts are not being " +
+      "counted. Apply migrations with `npm run db:migrate:deploy`."
+    );
+  }
+
+  return "Login rate-limit check failed; allowing attempt:";
+}
+
 async function minutesUntilClear(
   where: Record<string, unknown>
 ): Promise<number> {
@@ -176,7 +198,7 @@ export async function reserveLoginAttempt(
 
     return after;
   } catch (error) {
-    console.error("Login rate-limit check failed; allowing attempt:", error);
+    console.error(describeLimiterFailure(error), error);
     return ALLOWED;
   }
 }
