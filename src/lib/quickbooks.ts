@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { encryptSecret, decryptSecret } from "@/lib/encryption";
+import { encryptSecret, decryptSecret, assertEncryptionKeyUsable } from "@/lib/encryption";
 
 const QB_BASE_URL = process.env.QB_ENVIRONMENT === "production"
   ? "https://quickbooks.api.intuit.com"
@@ -65,6 +65,10 @@ export async function refreshQBToken(officeId: string): Promise<string> {
   if (token.expiresAt.getTime() > Date.now() + 60_000) {
     return decryptSecret(token.accessToken);
   }
+
+  // Intuit rotates the refresh token during this exchange, so a key that
+  // cannot encrypt the result would lose it. Fail before the network call.
+  assertEncryptionKeyUsable();
 
   // Refresh the token
   const credentials = Buffer.from(

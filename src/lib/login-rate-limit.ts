@@ -5,25 +5,40 @@ import { prisma } from "@/lib/prisma";
  *
  * Failed attempts are recorded in the `login_attempt` table rather than in
  * memory, because Vercel runs several server instances and an in-memory
- * counter would only limit guesses against whichever instance happened to
- * serve the request.
+ * counter would only limit guesses against whichever instance served the
+ * request.
+ *
+ * Three thresholds, deliberately layered. The first version counted only by
+ * email, which meant anyone who knew a staff address could lock that person
+ * out of password sign-in indefinitely — protection against guessing bought
+ * at the price of a trivial denial of service.
+ *
+ *   email + IP   the real control. An attacker on another network cannot
+ *                reach it, so they cannot lock anyone out.
+ *   IP           stops one host spraying a common password across many
+ *                accounts while staying under the per-pair limit.
+ *   email        a high backstop against a distributed attack on one
+ *                account. Set well above anything a person would trigger.
  *
  * Passkey sign-in is deliberately NOT rate limited: it is a cryptographic
- * challenge/response that cannot be guessed, so the only effect would be
- * locking out legitimate users.
+ * challenge/response that cannot be guessed, so limiting it would only lock
+ * out legitimate users.
  */
 
-/** Failed attempts allowed for a single email address within the window. */
-export const MAX_ATTEMPTS_PER_EMAIL = 5;
+/** Failed attempts allowed for one email from one IP within the window. */
+export const MAX_ATTEMPTS_PER_EMAIL_IP = 5;
 
-/**
- * Failed attempts allowed from a single IP address within the window, across
- * all email addresses. Stops an attacker spraying one common password over
- * many accounts while staying under the per-email limit.
- */
+/** Failed attempts allowed from one IP across all emails within the window. */
 export const MAX_ATTEMPTS_PER_IP = 20;
 
-/** How long the lockout window is, in minutes. */
+/**
+ * Failed attempts allowed against one email from all IPs within the window.
+ * High on purpose: low enough to blunt a distributed attack, high enough that
+ * it is not a practical way to lock a colleague out.
+ */
+export const MAX_ATTEMPTS_PER_EMAIL = 50;
+
+/** How long the window is, in minutes. */
 export const WINDOW_MINUTES = 15;
 
 export function normalizeEmail(email: string): string {
@@ -33,7 +48,7 @@ export function normalizeEmail(email: string): string {
 /**
  * Best-effort client IP. Vercel sets `x-forwarded-for`; the left-most entry is
  * the original client. Returns null locally or if the header is absent, in
- * which case only the per-email limit applies.
+ * which case the per-pair limit falls back to counting by email alone.
  */
 export function getClientIp(request?: Request): string | null {
   const forwarded = request?.headers.get("x-forwarded-for");
@@ -54,90 +69,125 @@ export type RateLimitResult = {
   retryAfterMinutes: number;
 };
 
+const ALLOWED: RateLimitResult = { limited: false, retryAfterMinutes: 0 };
+
+async function minutesUntilClear(
+  where: Record<string, unknown>
+): Promise<number> {
+  const oldest = await prisma.loginAttempt.findFirst({
+    where: { ...where, createdAt: { gte: windowStart() } },
+    orderBy: { createdAt: "asc" },
+    select: { createdAt: true },
+  });
+
+  const elapsedMs = oldest ? Date.now() - oldest.createdAt.getTime() : 0;
+  return Math.max(1, Math.ceil(WINDOW_MINUTES - elapsedMs / 60000));
+}
+
+/** Evaluates all three thresholds. Returns which, if any, has been reached. */
+async function evaluateLimits(
+  email: string,
+  ipAddress: string | null
+): Promise<RateLimitResult> {
+  const since = windowStart();
+
+  // When no IP is available the pair limit degrades to counting by email,
+  // which is the stricter reading and the safer default.
+  const pairWhere = ipAddress ? { email, ipAddress } : { email };
+
+  const [pairCount, ipCount, emailCount] = await Promise.all([
+    prisma.loginAttempt.count({
+      where: { ...pairWhere, createdAt: { gte: since } },
+    }),
+    ipAddress
+      ? prisma.loginAttempt.count({
+          where: { ipAddress, createdAt: { gte: since } },
+        })
+      : Promise.resolve(0),
+    prisma.loginAttempt.count({
+      where: { email, createdAt: { gte: since } },
+    }),
+  ]);
+
+  if (pairCount >= MAX_ATTEMPTS_PER_EMAIL_IP) {
+    return { limited: true, retryAfterMinutes: await minutesUntilClear(pairWhere) };
+  }
+  if (ipAddress && ipCount >= MAX_ATTEMPTS_PER_IP) {
+    return { limited: true, retryAfterMinutes: await minutesUntilClear({ ipAddress }) };
+  }
+  if (emailCount >= MAX_ATTEMPTS_PER_EMAIL) {
+    return { limited: true, retryAfterMinutes: await minutesUntilClear({ email }) };
+  }
+
+  return ALLOWED;
+}
+
 /**
- * Returns whether this email/IP has exceeded the allowed number of failed
- * sign-in attempts.
+ * Records this attempt and reports whether it is allowed to proceed.
  *
- * Fails open: if the database query errors, sign-in proceeds to the normal
- * password check rather than locking everyone out. A limiter outage must not
- * become an availability outage.
+ * Call this BEFORE comparing the password. The attempt row is written first
+ * and the thresholds are then re-evaluated, which closes a race in the first
+ * version: it counted, spent ~100ms in bcrypt, and only then recorded the
+ * failure, so a burst of concurrent guesses all passed the count before any
+ * of them had been written.
+ *
+ * The pre-check avoids writing a row when the caller is already blocked, so
+ * someone repeatedly retrying cannot keep pushing their own window forward.
+ *
+ * Fails open: if the database errors, sign-in proceeds to the normal password
+ * check rather than locking everyone out. A limiter fault must not become an
+ * availability outage.
  */
-export async function checkLoginRateLimit(
+export async function reserveLoginAttempt(
   email: string,
   ipAddress?: string | null
 ): Promise<RateLimitResult> {
-  const since = windowStart();
   const normalized = normalizeEmail(email);
+  const ip = ipAddress ?? null;
 
   try {
-    const [emailAttempts, ipAttempts] = await Promise.all([
-      prisma.loginAttempt.count({
-        where: { email: normalized, createdAt: { gte: since } },
-      }),
-      ipAddress
-        ? prisma.loginAttempt.count({
-            where: { ipAddress, createdAt: { gte: since } },
-          })
-        : Promise.resolve(0),
-    ]);
+    // Already blocked: report it without recording anything further.
+    const before = await evaluateLimits(normalized, ip);
+    if (before.limited) return before;
 
-    const limited =
-      emailAttempts >= MAX_ATTEMPTS_PER_EMAIL ||
-      ipAttempts >= MAX_ATTEMPTS_PER_IP;
-
-    if (!limited) return { limited: false, retryAfterMinutes: 0 };
-
-    // Report time remaining based on the oldest attempt still inside the
-    // window, so the message counts down rather than always saying 15 minutes.
-    const oldest = await prisma.loginAttempt.findFirst({
-      where: {
-        createdAt: { gte: since },
-        ...(emailAttempts >= MAX_ATTEMPTS_PER_EMAIL
-          ? { email: normalized }
-          : { ipAddress }),
-      },
-      orderBy: { createdAt: "asc" },
-      select: { createdAt: true },
+    await prisma.loginAttempt.create({
+      data: { email: normalized, ipAddress: ip },
     });
 
-    const elapsedMs = oldest ? Date.now() - oldest.createdAt.getTime() : 0;
-    const remainingMinutes = Math.max(
-      1,
-      Math.ceil(WINDOW_MINUTES - elapsedMs / 60000)
-    );
+    // Re-evaluate with this attempt counted, so concurrent requests see each
+    // other instead of all slipping through on a stale count.
+    const after = await evaluateLimits(normalized, ip);
 
-    return { limited: true, retryAfterMinutes: remainingMinutes };
+    // Opportunistic prune so the table does not grow without bound.
+    await prisma.loginAttempt.deleteMany({
+      where: { createdAt: { lt: windowStart() } },
+    });
+
+    return after;
   } catch (error) {
     console.error("Login rate-limit check failed; allowing attempt:", error);
-    return { limited: false, retryAfterMinutes: 0 };
+    return ALLOWED;
   }
 }
 
 /**
- * Records one failed password attempt and opportunistically prunes rows that
- * have aged out of the window, so the table does not grow without bound.
+ * Clears the counter after a successful sign-in.
+ *
+ * Scoped to the email/IP pair when an IP is known, so one person signing in
+ * successfully does not wipe the evidence of an attack on the same account
+ * from somewhere else.
  */
-export async function recordFailedLogin(
+export async function clearLoginAttempts(
   email: string,
   ipAddress?: string | null
 ): Promise<void> {
-  try {
-    await prisma.loginAttempt.create({
-      data: { email: normalizeEmail(email), ipAddress: ipAddress ?? null },
-    });
-    await prisma.loginAttempt.deleteMany({
-      where: { createdAt: { lt: windowStart() } },
-    });
-  } catch (error) {
-    console.error("Could not record failed login attempt:", error);
-  }
-}
+  const normalized = normalizeEmail(email);
 
-/** Clears the counter for an email after a successful sign-in. */
-export async function clearLoginAttempts(email: string): Promise<void> {
   try {
     await prisma.loginAttempt.deleteMany({
-      where: { email: normalizeEmail(email) },
+      where: ipAddress
+        ? { email: normalized, ipAddress }
+        : { email: normalized },
     });
   } catch (error) {
     console.error("Could not clear login attempts:", error);

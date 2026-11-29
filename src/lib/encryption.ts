@@ -65,6 +65,20 @@ export function encryptionAvailable(): boolean {
 }
 
 /**
+ * Throws if ENCRYPTION_KEY is set but unusable. Does nothing when no key is
+ * configured at all, which is the supported plaintext mode.
+ *
+ * Call this before exchanging an OAuth refresh token. Providers rotate the
+ * refresh token as part of the exchange, so if encryptSecret throws while
+ * saving the result, the new token is lost and the old one has already been
+ * spent — the integration breaks until someone reconnects it. Checking the
+ * key first turns that into a harmless error before the network call.
+ */
+export function assertEncryptionKeyUsable(): void {
+  getKey();
+}
+
+/**
  * Encrypts a secret for storage.
  *
  * Empty strings are passed through: several providers store an empty

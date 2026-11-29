@@ -80,9 +80,32 @@ export async function PUT(
     const scope = await requireOfficeAccess("person", id, "write");
     if (!scope.ok) return scope.response;
     const data = validation.data;
+    // Only ids being newly attached are checked. Resending an id the record
+    // already holds is not an attach, and rejecting it would make the record
+    // permanently uneditable if an admin later moved that tag or user to
+    // another office.
+    const [currentTags, currentPerson] = await Promise.all([
+      data.tagIds === undefined
+        ? Promise.resolve([] as { tagId: string }[])
+        : prisma.personTag.findMany({
+            where: { personId: id },
+            select: { tagId: true },
+          }),
+      prisma.people.findUnique({
+        where: { id },
+        select: { assignedToId: true },
+      }),
+    ]);
+    const alreadyTagged = new Set(currentTags.map((t) => t.tagId));
+
     const refs = await requireOfficeAccessAll([
-      ["user", data.assignedToId],
-      ["tag", data.tagIds],
+      [
+        "user",
+        data.assignedToId === currentPerson?.assignedToId
+          ? null
+          : data.assignedToId,
+      ],
+      ["tag", (data.tagIds ?? []).filter((t) => !alreadyTagged.has(t))],
     ]);
     if (!refs.ok) return refs.response;
     const session = await auth();

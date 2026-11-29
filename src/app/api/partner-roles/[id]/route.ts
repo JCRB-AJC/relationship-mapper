@@ -41,9 +41,19 @@ export async function PATCH(
     if (!validation.success) return validation.response;
     const body = validation.data;
 
+    // Only ids being newly attached are checked. Resending an id the record
+    // already holds is not an attach, and rejecting it would make the record
+    // permanently uneditable if an admin later moved that tag or user to
+    // another office.
+    const currentRole = await prisma.partnerRole.findUnique({
+      where: { id },
+      select: { peopleId: true, tags: { select: { tagId: true } } },
+    });
+    const alreadyTagged = new Set((currentRole?.tags ?? []).map((t) => t.tagId));
+
     const refs = await requireOfficeAccessAll([
-      ["person", body.peopleId],
-      ["tag", body.tagIds],
+      ["person", body.peopleId === currentRole?.peopleId ? null : body.peopleId],
+      ["tag", (body.tagIds ?? []).filter((t) => !alreadyTagged.has(t))],
     ]);
     if (!refs.ok) return refs.response;
 

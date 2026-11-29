@@ -48,6 +48,7 @@ async function main() {
 
   let converted = 0;
   let alreadyDone = 0;
+  let skippedChanged = 0;
 
   for (const token of tokens) {
     const accessNeeds = !!token.accessToken && !isEncrypted(token.accessToken);
@@ -59,8 +60,17 @@ async function main() {
       continue;
     }
 
-    await prisma.integrationToken.update({
-      where: { id: token.id },
+    // Conditional on the exact values read a moment ago. If the running app
+    // rotated this token in between — QuickBooks and Constant Contact both
+    // rotate on refresh — the row no longer matches, nothing is written, and
+    // we skip it. Overwriting would replace a live token with an encrypted
+    // copy of one the provider has already invalidated.
+    const result = await prisma.integrationToken.updateMany({
+      where: {
+        id: token.id,
+        accessToken: token.accessToken,
+        refreshToken: token.refreshToken,
+      },
       data: {
         ...(accessNeeds
           ? { accessToken: encryptSecret(token.accessToken) }
@@ -70,6 +80,14 @@ async function main() {
           : {}),
       },
     });
+
+    if (result.count === 0) {
+      skippedChanged++;
+      console.log(
+        `  skipped ${token.provider} for office ${token.officeId} — it changed while this script was running; re-run to pick it up`
+      );
+      continue;
+    }
 
     converted++;
     console.log(
@@ -83,6 +101,11 @@ async function main() {
   console.log(
     `\nDone. ${converted} row(s) encrypted, ${alreadyDone} already encrypted or empty.`
   );
+  if (skippedChanged > 0) {
+    console.log(
+      `${skippedChanged} row(s) changed mid-run and were left alone. Re-run to encrypt them.`
+    );
+  }
 }
 
 main()
