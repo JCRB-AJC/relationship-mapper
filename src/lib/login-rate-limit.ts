@@ -84,12 +84,23 @@ async function minutesUntilClear(
   return Math.max(1, Math.ceil(WINDOW_MINUTES - elapsedMs / 60000));
 }
 
-/** Evaluates all three thresholds. Returns which, if any, has been reached. */
+/**
+ * Evaluates all three thresholds.
+ *
+ * `selfCounted` says whether the attempt being judged is already among the
+ * rows counted. Before the attempt is recorded, N previous failures means the
+ * limit is reached at N >= MAX. Afterwards the same attempt is included, so
+ * the Nth try must still be allowed and only N > MAX is over the line.
+ * Getting this wrong costs the caller their last attempt.
+ */
 async function evaluateLimits(
   email: string,
-  ipAddress: string | null
+  ipAddress: string | null,
+  selfCounted: boolean
 ): Promise<RateLimitResult> {
   const since = windowStart();
+  const over = (count: number, max: number) =>
+    selfCounted ? count > max : count >= max;
 
   // When no IP is available the pair limit degrades to counting by email,
   // which is the stricter reading and the safer default.
@@ -109,13 +120,13 @@ async function evaluateLimits(
     }),
   ]);
 
-  if (pairCount >= MAX_ATTEMPTS_PER_EMAIL_IP) {
+  if (over(pairCount, MAX_ATTEMPTS_PER_EMAIL_IP)) {
     return { limited: true, retryAfterMinutes: await minutesUntilClear(pairWhere) };
   }
-  if (ipAddress && ipCount >= MAX_ATTEMPTS_PER_IP) {
+  if (ipAddress && over(ipCount, MAX_ATTEMPTS_PER_IP)) {
     return { limited: true, retryAfterMinutes: await minutesUntilClear({ ipAddress }) };
   }
-  if (emailCount >= MAX_ATTEMPTS_PER_EMAIL) {
+  if (over(emailCount, MAX_ATTEMPTS_PER_EMAIL)) {
     return { limited: true, retryAfterMinutes: await minutesUntilClear({ email }) };
   }
 
@@ -147,7 +158,7 @@ export async function reserveLoginAttempt(
 
   try {
     // Already blocked: report it without recording anything further.
-    const before = await evaluateLimits(normalized, ip);
+    const before = await evaluateLimits(normalized, ip, false);
     if (before.limited) return before;
 
     await prisma.loginAttempt.create({
@@ -156,7 +167,7 @@ export async function reserveLoginAttempt(
 
     // Re-evaluate with this attempt counted, so concurrent requests see each
     // other instead of all slipping through on a stale count.
-    const after = await evaluateLimits(normalized, ip);
+    const after = await evaluateLimits(normalized, ip, true);
 
     // Opportunistic prune so the table does not grow without bound.
     await prisma.loginAttempt.deleteMany({
