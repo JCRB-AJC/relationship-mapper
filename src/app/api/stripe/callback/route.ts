@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { encryptSecret } from "@/lib/encryption";
 import { requireAdmin } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 import { getStripeClient } from "@/lib/stripe";
@@ -43,14 +44,14 @@ export async function GET(request: Request) {
         officeId,
         provider: "stripe",
         providerAccountId: response.stripe_user_id,
-        accessToken: response.access_token!,
-        refreshToken: response.refresh_token || "",
+        accessToken: encryptSecret(response.access_token!),
+        refreshToken: encryptSecret(response.refresh_token || ""),
         expiresAt: new Date(Date.now() + 10 * 365 * 24 * 60 * 60 * 1000), // Stripe tokens don't expire
       },
       update: {
         providerAccountId: response.stripe_user_id,
-        accessToken: response.access_token!,
-        refreshToken: response.refresh_token || "",
+        accessToken: encryptSecret(response.access_token!),
+        refreshToken: encryptSecret(response.refresh_token || ""),
         expiresAt: new Date(Date.now() + 10 * 365 * 24 * 60 * 60 * 1000),
       },
     });

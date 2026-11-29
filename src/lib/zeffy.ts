@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { encryptSecret, decryptSecret } from "@/lib/encryption";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
 
 const ZEFFY_API_BASE = "https://api.zeffy.com/api/v1";
@@ -34,12 +35,12 @@ export async function storeZeffyApiKey(
     create: {
       officeId,
       provider: "zeffy",
-      accessToken: apiKey,
+      accessToken: encryptSecret(apiKey),
       refreshToken: "",
       expiresAt: new Date("2099-12-31"),
     },
     update: {
-      accessToken: apiKey,
+      accessToken: encryptSecret(apiKey),
     },
   });
 }
@@ -75,7 +76,7 @@ export async function getZeffyApiKey(officeId: string): Promise<string> {
     },
   });
   if (!token) throw new Error("Zeffy not connected");
-  return token.accessToken;
+  return decryptSecret(token.accessToken);
 }
 
 /**
