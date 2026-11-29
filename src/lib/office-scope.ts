@@ -33,7 +33,10 @@ export type ScopedResource =
   | "donation"
   | "event"
   | "eventInvite"
-  | "happeningResponse";
+  | "happeningResponse"
+  | "sponsorshipLevel"
+  | "tag"
+  | "user";
 
 export type AccessMode = "read" | "write";
 
@@ -145,6 +148,30 @@ const OFFICE_RESOLVERS: Record<
         select: { event: { select: { officeId: true } } },
       })
     )?.event?.officeId ?? null,
+
+  sponsorshipLevel: async (id) =>
+    (
+      await prisma.sponsorshipLevel.findUnique({
+        where: { id },
+        select: { fundraiser: { select: { officeId: true } } },
+      })
+    )?.fundraiser?.officeId ?? null,
+
+  tag: async (id) =>
+    (
+      await prisma.tag.findUnique({
+        where: { id },
+        select: { officeId: true },
+      })
+    )?.officeId ?? null,
+
+  user: async (id) =>
+    (
+      await prisma.user.findUnique({
+        where: { id },
+        select: { officeId: true },
+      })
+    )?.officeId ?? null,
 };
 
 /**
@@ -217,4 +244,51 @@ export async function requireOfficeAccess(
   }
 
   return { ok: true, officeId: recordOfficeId };
+}
+
+/** One reference from a request body: the resource, and the id(s) given for it. */
+export type Reference = [
+  ScopedResource,
+  string | string[] | null | undefined,
+];
+
+/**
+ * Confirms every reference in a request body points at a record the caller may
+ * act on, before anything is created or linked.
+ *
+ * Without this, a create handler that accepts `peopleId` or `partnerId` will
+ * happily attach a new record to another office's row: the handler only ever
+ * validated that the id was a well-formed UUID, not whose it was.
+ *
+ * `null` and `undefined` entries are skipped, so optional body fields can be
+ * passed straight through. Arrays are checked element by element, for fields
+ * like `tagIds`.
+ *
+ * References default to "write" mode: attaching to a record is a write, and
+ * writes never cross an office boundary. Pass "read" only where attaching to
+ * a shared record is genuinely intended.
+ *
+ *     const refs = await requireOfficeAccessAll([
+ *       ["person", data.peopleId],
+ *       ["partnerRole", data.partnerRoleId],
+ *       ["tag", data.tagIds],
+ *     ]);
+ *     if (!refs.ok) return refs.response;
+ */
+export async function requireOfficeAccessAll(
+  refs: Reference[],
+  mode: AccessMode = "write"
+): Promise<OfficeAccessResult> {
+  for (const [resource, value] of refs) {
+    if (value === null || value === undefined) continue;
+
+    const ids = Array.isArray(value) ? value : [value];
+    for (const id of ids) {
+      if (!id) continue;
+      const result = await requireOfficeAccess(resource, id, mode);
+      if (!result.ok) return result;
+    }
+  }
+
+  return { ok: true, officeId: null };
 }

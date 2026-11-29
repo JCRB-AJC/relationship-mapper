@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, updateDonationApprovalSchema } from "@/lib/validations";
 import { handleApiError, notFound, badRequest } from "@/lib/api-error";
 import { matchDonationToPledge } from "@/lib/pledge-matching";
@@ -18,6 +19,15 @@ export async function POST(
   try {
     const { donationId } = await params;
     const data = validation.data;
+
+    // Without this the handler would approve another office's pending
+    // donation and create a Person inside that office, since the office it
+    // writes to is read from the donation rather than from the session.
+    const scope = await requireOfficeAccess("donation", donationId, "write");
+    if (!scope.ok) return scope.response;
+
+    const refs = await requireOfficeAccessAll([["person", data.peopleId]]);
+    if (!refs.ok) return refs.response;
 
     const donation = await prisma.donation.findUnique({
       where: { id: donationId },

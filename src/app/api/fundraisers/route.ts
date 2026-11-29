@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createFundraiserSchema } from "@/lib/validations";
 import { handleApiError } from "@/lib/api-error";
 import { getOfficeFilter } from "@/lib/office-filter";
@@ -35,6 +36,9 @@ export async function POST(request: Request) {
 
   try {
     const data = validation.data;
+
+    const refs = await requireOfficeAccessAll([["event", data.eventId]]);
+    if (!refs.ok) return refs.response;
     const officeId = (authResult.session.user as { officeId: string }).officeId;
 
     const fundraiser = await prisma.fundraiser.create({

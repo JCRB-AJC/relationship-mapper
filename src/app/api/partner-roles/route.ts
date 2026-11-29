@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createPartnerRoleSchema } from "@/lib/validations";
 import { handleApiError } from "@/lib/api-error";
 import { getOfficeFilterFromRequest } from "@/lib/office-filter";
@@ -35,6 +36,12 @@ export async function POST(request: Request) {
 
   try {
     const data = validation.data;
+    const refs = await requireOfficeAccessAll([
+      ["partner", data.partnerId],
+      ["person", data.peopleId],
+      ["tag", data.tagIds],
+    ]);
+    if (!refs.ok) return refs.response;
     const partnerRole = await prisma.partnerRole.create({
       data: {
         partnerId: data.partnerId,

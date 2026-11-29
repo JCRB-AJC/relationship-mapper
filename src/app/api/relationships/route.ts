@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createRelationshipSchema } from "@/lib/validations";
 import { handleApiError } from "@/lib/api-error";
 import { getOfficeFilterFromRequest } from "@/lib/office-filter";
@@ -44,6 +45,15 @@ export async function POST(request: Request) {
 
   try {
     const data = validation.data;
+
+    // The schema only proves these are well-formed UUIDs, not whose they are.
+    // relationshipTypeIds are a global lookup table, so they are not checked.
+    const refs = await requireOfficeAccessAll([
+      ["person", data.peopleId],
+      ["person", data.targetPersonId],
+      ["partnerRole", data.partnerRoleId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     let targetPersonId = data.targetPersonId;
     if (!targetPersonId && data.partnerRoleId) {

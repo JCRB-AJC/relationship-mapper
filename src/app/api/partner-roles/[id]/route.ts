@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { handleApiError } from "@/lib/api-error";
 import { validateBody, updatePartnerRoleSchema } from "@/lib/validations";
 
@@ -40,6 +40,12 @@ export async function PATCH(
     const validation = await validateBody(request, updatePartnerRoleSchema);
     if (!validation.success) return validation.response;
     const body = validation.data;
+
+    const refs = await requireOfficeAccessAll([
+      ["person", body.peopleId],
+      ["tag", body.tagIds],
+    ]);
+    if (!refs.ok) return refs.response;
 
     const personChanging = body.peopleId !== undefined;
 

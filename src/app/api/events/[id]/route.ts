@@ -14,6 +14,8 @@ export async function GET(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("event", id, "read");
+    if (!scope.ok) return scope.response;
     const event = await prisma.event.findUnique({
       where: { id },
       include: {

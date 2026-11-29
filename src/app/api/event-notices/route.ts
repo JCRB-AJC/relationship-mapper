@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector, requireAdmin } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createEventNoticeSchema } from "@/lib/validations";
 import { handleApiError } from "@/lib/api-error";
 import { getOfficeFilter } from "@/lib/office-filter";
@@ -37,6 +38,15 @@ export async function POST(request: Request) {
 
   try {
     const { officeId, id: createdById } = authResult.session.user as { officeId: string; id: string };
+
+    // The notice itself is stamped with the session's office, but the event
+    // and fundraiser it points at come from the body and were never checked.
+    const refs = await requireOfficeAccessAll([
+      ["event", validation.data.eventId],
+      ["fundraiser", validation.data.fundraiserId],
+    ]);
+    if (!refs.ok) return refs.response;
+
     const notice = await prisma.eventNotice.create({
       data: {
         name: validation.data.name,

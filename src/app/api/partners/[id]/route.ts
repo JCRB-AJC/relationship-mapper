@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, updatePartnerSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -59,6 +59,8 @@ export async function PUT(
     const scope = await requireOfficeAccess("partner", id, "write");
     if (!scope.ok) return scope.response;
     const data = validation.data;
+    const refs = await requireOfficeAccessAll([["tag", data.tagIds]]);
+    if (!refs.ok) return refs.response;
     const partner = await prisma.partner.update({
       where: { id },
       data: {

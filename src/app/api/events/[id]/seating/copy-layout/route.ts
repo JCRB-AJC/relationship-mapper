@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound, badRequest } from "@/lib/api-error";
 import { z } from "zod";
 import type { SeatingLayout } from "@/types/seating";
@@ -23,6 +24,10 @@ export async function GET(
 
   try {
     const { id } = await params;
+    // Verified before `current` is read: the candidate list below is built from
+    // current.officeId, so an unchecked id listed another office's events.
+    const scope = await requireOfficeAccess("event", id, "read");
+    if (!scope.ok) return scope.response;
     const current = await prisma.event.findUnique({ where: { id }, select: { officeId: true } });
     if (!current) return notFound("Event not found");
 
@@ -57,6 +62,9 @@ export async function POST(
     const body = await request.json();
     const parsed = copySchema.safeParse(body);
     if (!parsed.success) return badRequest("A source event is required");
+
+    const scope = await requireOfficeAccess("event", id, "write");
+    if (!scope.ok) return scope.response;
 
     const current = await prisma.event.findUnique({ where: { id }, select: { officeId: true } });
     if (!current) return notFound("Event not found");

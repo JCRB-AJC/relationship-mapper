@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createEventSchema } from "@/lib/validations";
 import { handleApiError } from "@/lib/api-error";
 import { getOfficeFilter } from "@/lib/office-filter";
@@ -52,6 +53,12 @@ export async function POST(request: Request) {
 
   try {
     const data = validation.data;
+
+    const refs = await requireOfficeAccessAll([
+      ["event", data.templateEventId],
+      ["tag", data.tagId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     // Copy seating layout from template event if specified
     let seatingLayout: Prisma.InputJsonValue | undefined = undefined;

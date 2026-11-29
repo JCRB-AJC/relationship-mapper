@@ -74,11 +74,26 @@ export async function POST(request: Request) {
 
     const person = await prisma.people.findUnique({
       where: { connectorToken: token },
-      select: { id: true },
+      select: { id: true, officeId: true },
     });
 
     if (!person) {
       return NextResponse.json({ error: "Invalid token" }, { status: 404 });
+    }
+
+    // A connector token only grants access to its own office's partner roles.
+    // partnerRoleId arrives from the body, so without this check a token
+    // holder could log a connection against any office's partner role.
+    const partnerRole = await prisma.partnerRole.findFirst({
+      where: { id: partnerRoleId, partner: { officeId: person.officeId } },
+      select: { id: true },
+    });
+
+    if (!partnerRole) {
+      return NextResponse.json(
+        { error: "Invalid partner role" },
+        { status: 404 }
+      );
     }
 
     const connection = await prisma.connection.create({
