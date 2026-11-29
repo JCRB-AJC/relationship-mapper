@@ -59,6 +59,26 @@ Once Barry confirms which files to include:
 - If Barry says none of the remaining changes are ready, that's fine — proceed
   with what's already committed.
 
+## 3b. If `prisma/schema.prisma` changed, make a migration
+
+```
+npm run db:migrate:status
+```
+
+If the schema was edited in this branch and there is no matching folder under
+`prisma/migrations/`, create one:
+
+```
+npm run db:migrate:new
+```
+
+Commit the generated migration folder along with the schema change. Production
+applies migrations automatically during the build, so the migration file must
+be in the PR or the deploy will ship code whose tables do not exist.
+
+Never run `npm run db:push` against production — it changes the schema without
+recording a migration, and the next real migration can then fail.
+
 ## 4. Run local checks
 
 ```

@@ -95,7 +95,10 @@ When adding a new integration (Stripe, QuickBooks, etc.):
 | `npm run lint:fix` | Auto-fix lint issues |
 | `npm run typecheck` | Check TypeScript types |
 | `npm test` | Run tests once |
-| `npm run db:push` | Sync Prisma schema to database |
+| `npm run db:migrate:new` | Create a migration after changing `schema.prisma` |
+| `npm run db:migrate:status` | Check whether the database has all migrations |
+| `npm run db:migrate:deploy` | Apply pending migrations (production does this automatically) |
+| `npm run db:push` | Push schema without a migration — **scratch databases only, never production** |
 | `npm run db:studio` | Open database browser |
 | `vercel env pull` | Sync Vercel env vars into local `.env.development.local` |
 
@@ -154,6 +157,28 @@ All API routes follow this pattern:
 - All models use `@@map("snake_case")` for table names
 - All fields use `@map("snake_case")` for column names
 - Relations use `onDelete: Cascade` on join tables
+
+### Database Migrations
+
+Schema changes go through **migration files**, not `db push`. Production
+applies them automatically: `vercel.json` runs `scripts/vercel-build.sh`,
+which runs `prisma migrate deploy` on production builds before building.
+
+Why it matters: before this, nothing in the deploy path created tables. The
+`login_attempt` table existed only because someone ran `db push` by hand, so
+a rebuilt database would have silently switched off brute-force protection.
+
+When you change `prisma/schema.prisma`:
+1. Run `npm run db:migrate:new` to create a migration file.
+2. Commit the generated folder under `prisma/migrations/` with your change.
+3. Merging deploys it — the production build applies it before building, and
+   a failed migration fails the build rather than shipping broken code.
+
+**Do not run `npm run db:push` against the production database.** It changes
+the schema without recording a migration, so the database and the migration
+history drift apart and the next real migration can fail. Preview and
+development deployments deliberately skip migrations because they share the
+production `DATABASE_URL`.
 
 ### Validation
 - Every API route that accepts a body uses Zod schemas from `src/lib/validations/`
