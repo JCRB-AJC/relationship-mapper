@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound } from "@/lib/api-error";
 import crypto from "crypto";
 
@@ -13,6 +14,8 @@ export async function POST(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("person", id, "write");
+    if (!scope.ok) return scope.response;
 
     const existing = await prisma.people.findUnique({ where: { id } });
     if (!existing) return notFound("Person not found");
@@ -38,6 +41,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("person", id, "write");
+    if (!scope.ok) return scope.response;
 
     const existing = await prisma.people.findUnique({ where: { id } });
     if (!existing) return notFound("Person not found");

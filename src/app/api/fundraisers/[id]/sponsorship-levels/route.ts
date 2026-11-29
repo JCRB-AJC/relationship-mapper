@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, createSponsorshipLevelSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -13,6 +14,8 @@ export async function GET(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("fundraiser", id, "read");
+    if (!scope.ok) return scope.response;
     const fundraiser = await prisma.fundraiser.findUnique({ where: { id } });
     if (!fundraiser) return notFound("Fundraiser not found");
 
@@ -38,6 +41,8 @@ export async function POST(
 
   try {
     const { id: fundraiserId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
+    if (!scope.ok) return scope.response;
     const fundraiser = await prisma.fundraiser.findUnique({ where: { id: fundraiserId } });
     if (!fundraiser) return notFound("Fundraiser not found");
 

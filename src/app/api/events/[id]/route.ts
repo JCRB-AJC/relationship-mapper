@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, updateEventSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -78,6 +79,8 @@ export async function PUT(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("event", id, "write");
+    if (!scope.ok) return scope.response;
     const data = validation.data;
     const event = await prisma.event.update({
       where: { id },
@@ -110,6 +113,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("event", id, "write");
+    if (!scope.ok) return scope.response;
     await prisma.event.delete({ where: { id } });
     return NextResponse.json({ message: "Event deleted" });
   } catch (error) {

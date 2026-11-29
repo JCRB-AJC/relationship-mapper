@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, conflict } from "@/lib/api-error";
 import { createPledgeSchema } from "@/lib/validations";
 
@@ -13,6 +14,8 @@ export async function GET(
 
   try {
     const { id: fundraiserId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "read");
+    if (!scope.ok) return scope.response;
     const solicitations = await prisma.fundraiserSolicitation.findMany({
       where: { fundraiserId },
       include: {
@@ -42,6 +45,8 @@ export async function POST(
 
   try {
     const { id: fundraiserId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
+    if (!scope.ok) return scope.response;
     const body = await request.json();
 
     // Bulk add to ask list (existing flow): { peopleIds: [...] }

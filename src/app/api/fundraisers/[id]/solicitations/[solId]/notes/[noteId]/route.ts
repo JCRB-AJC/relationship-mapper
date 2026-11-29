@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound } from "@/lib/api-error";
 
 export async function DELETE(
@@ -12,6 +13,8 @@ export async function DELETE(
 
   try {
     const { id: fundraiserId, solId, noteId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
+    if (!scope.ok) return scope.response;
     const note = await prisma.solicitationNote.findFirst({
       where: { id: noteId, solicitationId: solId, solicitation: { fundraiserId } },
     });

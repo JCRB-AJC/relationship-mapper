@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, updateFundraiserSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -13,6 +14,8 @@ export async function GET(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("fundraiser", id, "read");
+    if (!scope.ok) return scope.response;
     const fundraiser = await prisma.fundraiser.findUnique({
       where: { id },
       include: {
@@ -101,6 +104,8 @@ export async function PUT(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("fundraiser", id, "write");
+    if (!scope.ok) return scope.response;
     const data = validation.data;
     const fundraiser = await prisma.fundraiser.update({
       where: { id },
@@ -136,6 +141,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("fundraiser", id, "write");
+    if (!scope.ok) return scope.response;
     await prisma.fundraiser.delete({ where: { id } });
     return NextResponse.json({ message: "Fundraiser deleted" });
   } catch (error) {

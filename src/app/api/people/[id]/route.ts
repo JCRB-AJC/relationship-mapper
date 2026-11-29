@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, updatePeopleSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { getOfficeFilter } from "@/lib/office-filter";
@@ -76,6 +77,8 @@ export async function PUT(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("person", id, "write");
+    if (!scope.ok) return scope.response;
     const data = validation.data;
     const session = await auth();
     const userId = (session?.user as { id?: string } | undefined)?.id;
@@ -155,6 +158,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("person", id, "write");
+    if (!scope.ok) return scope.response;
     const force = new URL(request.url).searchParams.get("force") === "true";
 
     // Count meaningful related data

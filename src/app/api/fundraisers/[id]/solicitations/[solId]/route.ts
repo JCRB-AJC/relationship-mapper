@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { validateBody, updatePledgeSchema } from "@/lib/validations";
 
@@ -15,6 +16,8 @@ export async function PATCH(
 
   try {
     const { id: fundraiserId, solId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
+    if (!scope.ok) return scope.response;
 
     const validation = await validateBody(request, updatePledgeSchema);
     if (!validation.success) return validation.response;
@@ -60,6 +63,8 @@ export async function DELETE(
 
   try {
     const { id: fundraiserId, solId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
+    if (!scope.ok) return scope.response;
     const existing = await prisma.fundraiserSolicitation.findFirst({ where: { id: solId, fundraiserId } });
     if (!existing) return notFound("Solicitation not found");
 

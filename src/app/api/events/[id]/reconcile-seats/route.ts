@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound } from "@/lib/api-error";
 
 // Tops up each sponsor group's TBD placeholder seats so the total invites
@@ -16,6 +17,8 @@ export async function POST(
 
   try {
     const { id: eventId } = await params;
+    const scope = await requireOfficeAccess("event", eventId, "write");
+    if (!scope.ok) return scope.response;
     const event = await prisma.event.findUnique({ where: { id: eventId }, select: { id: true } });
     if (!event) return notFound("Event not found");
 
