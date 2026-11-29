@@ -30,6 +30,9 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: vi.fn(),
       create: vi.fn(),
     },
+    donationAuditLog: {
+      create: vi.fn(),
+    },
     $transaction: vi.fn(),
   },
 }));
@@ -42,6 +45,7 @@ const mp = prisma as unknown as {
   fundraiser: { findUnique: MockFn; create: MockFn; update: MockFn };
   donation: { findUnique: MockFn; create: MockFn; aggregate: MockFn };
   people: { findFirst: MockFn; create: MockFn };
+  donationAuditLog: { create: MockFn };
   $transaction: MockFn;
 };
 
@@ -69,6 +73,12 @@ function mockFetch(pages: object[]) {
 
 function mockTransaction() {
   mp.$transaction.mockImplementation(async (fn: (tx: typeof mp) => Promise<unknown>) => fn(mp));
+  // The created row is read back to write its audit entry, so the mock has
+  // to return something with an id rather than undefined.
+  if (!mp.donation.create.getMockImplementation()) {
+    mp.donation.create.mockResolvedValue({ id: "donation-created", amount: 0 });
+  }
+  mp.donationAuditLog.create.mockResolvedValue({});
 }
 
 beforeEach(() => {

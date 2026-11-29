@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
+import { recordDonationChange } from "@/lib/donation-audit";
 import { validateBody, updateDonationSeatsSchema, editDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
@@ -57,14 +58,27 @@ export async function PATCH(
     });
     if (!donation) return notFound("Donation not found");
 
-    // Update the donation
-    const updated = await prisma.donation.update({
-      where: { id: donationId },
-      data: {
-        seatsUsed,
-        ...(sponsoredSeats !== undefined ? { sponsoredSeats } : {}),
-        ...(seatsChangeNote !== undefined ? { seatsChangeNote } : {}),
-      },
+    // Update the donation and record the change together: the history must
+    // not be able to diverge from the donation it describes.
+    const updated = await prisma.$transaction(async (tx) => {
+      const d = await tx.donation.update({
+        where: { id: donationId },
+        data: {
+          seatsUsed,
+          ...(sponsoredSeats !== undefined ? { sponsoredSeats } : {}),
+          ...(seatsChangeNote !== undefined ? { seatsChangeNote } : {}),
+        },
+      });
+      await recordDonationChange(tx, {
+        action: "UPDATED",
+        actor: { type: "USER" },
+        donationId,
+        fundraiserId,
+        officeId: scope.officeId,
+        before: donation,
+        after: d,
+      });
+      return d;
     });
 
     // Reconcile event invite list if seats are relevant
@@ -200,6 +214,15 @@ export async function PUT(
 
     const updated = await prisma.$transaction(async (tx) => {
       const d = await tx.donation.update({ where: { id: donationId }, data: updateData });
+      await recordDonationChange(tx, {
+        action: "UPDATED",
+        actor: { type: "USER" },
+        donationId,
+        fundraiserId,
+        officeId: scope.officeId,
+        before: existing,
+        after: d,
+      });
       if (amountDelta !== 0) {
         await recalcFundraiserTotal(tx, fundraiserId);
       }
@@ -269,6 +292,17 @@ export async function DELETE(
     // Transaction: delete donation, then recompute the fundraiser total from the
     // remaining donations so the stored total can't drift.
     await prisma.$transaction(async (tx) => {
+      // Written before the delete, inside the same transaction. This is the
+      // only remaining record that the donation ever existed, so it carries
+      // the full prior state.
+      await recordDonationChange(tx, {
+        action: "DELETED",
+        actor: { type: "USER" },
+        donationId,
+        fundraiserId: id,
+        officeId: scope.officeId,
+        before: donation,
+      });
       await tx.donation.delete({ where: { id: donationId } });
       await recalcFundraiserTotal(tx, id);
     });

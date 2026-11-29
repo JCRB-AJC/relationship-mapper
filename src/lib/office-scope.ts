@@ -40,8 +40,14 @@ export type ScopedResource =
 
 export type AccessMode = "read" | "write";
 
+/** A single record's check: when it succeeds, the owning office is known. */
 export type OfficeAccessResult =
-  | { ok: true; officeId: string | null }
+  | { ok: true; officeId: string }
+  | { ok: false; response: Response };
+
+/** A body-reference check: it proves access, but names no single record. */
+export type ReferenceCheckResult =
+  | { ok: true }
   | { ok: false; response: Response };
 
 /**
@@ -278,7 +284,7 @@ export type Reference = [
 export async function requireOfficeAccessAll(
   refs: Reference[],
   mode: AccessMode = "write"
-): Promise<OfficeAccessResult> {
+): Promise<ReferenceCheckResult> {
   for (const [resource, value] of refs) {
     if (value === null || value === undefined) continue;
 
@@ -290,5 +296,5 @@ export async function requireOfficeAccessAll(
     }
   }
 
-  return { ok: true, officeId: null };
+  return { ok: true };
 }

@@ -56,7 +56,8 @@ function siloed(ownSiloed: boolean, otherSiloed: boolean) {
   );
 }
 
-function status(result: Awaited<ReturnType<typeof requireOfficeAccess>>) {
+/** Accepts either result shape: the single-record check or the reference check. */
+function status(result: { ok: true } | { ok: false; response: Response }) {
   return result.ok ? null : result.response.status;
 }
 

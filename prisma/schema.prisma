@@ -626,6 +626,57 @@ model Donation {
   @@map("donation")
 }
 
+/// Append-only history of every change to a donation (issue #76).
+///
+/// Once Network for Good is retired this app is the only place donation
+/// details live — QuickBooks holds daily deposit totals, not transactions —
+/// so a change that is not captured here cannot be reconstructed afterwards.
+///
+/// Deliberately has NO foreign key to Donation. The most valuable entry is
+/// the one written when a donation is deleted, and a relation would either
+/// cascade that entry away or block the delete. donationId is therefore a
+/// plain string, and actorEmail is denormalised so the record still names a
+/// person after their user account is gone.
+///
+/// Nothing updates or deletes rows in this table. It is written once and read.
+model DonationAuditLog {
+  id           String   @id @default(uuid())
+  /// Not a relation: see the note above.
+  donationId   String   @map("donation_id")
+  fundraiserId String   @map("fundraiser_id")
+  officeId     String   @map("office_id")
+
+  /// CREATED | UPDATED | DELETED | APPROVED | REATTRIBUTED
+  action       String
+
+  /// USER | STRIPE_WEBHOOK | ZEFFY_SYNC | SYSTEM
+  actorType    String   @map("actor_type")
+  actorId      String?  @map("actor_id")
+  actorEmail   String?  @map("actor_email")
+  actorName    String?  @map("actor_name")
+  ipAddress    String?  @map("ip_address")
+
+  /// Changed fields only, as { field: { from, to } }. Null on create.
+  changes      Json?
+  /// Full state of the donation at the time. Always set on delete, so a
+  /// removed donation remains fully recoverable from this row alone.
+  snapshot     Json?
+
+  /// Denormalised so the log can be scanned and reconciled without
+  /// joining back to a donation that may no longer exist.
+  amount          Int?
+  qbSyncStatus    String?  @map("qb_sync_status")
+  paymentMethod   String?  @map("payment_method")
+
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([donationId, createdAt])
+  @@index([fundraiserId, createdAt])
+  @@index([officeId, createdAt])
+  @@index([createdAt])
+  @@map("donation_audit_log")
+}
+
 // ─── Email Campaigns ─────────────────────────────────────────────────────────
 
 model EmailCampaign {

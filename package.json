@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "check:env": "node scripts/check-env-example.mjs",
     "db:push": "prisma db push",
-    "db:migrate:new": "prisma migrate dev",
+    "db:migrate:new": "node scripts/create-migration.mjs",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:status": "prisma migrate status",
     "db:seed": "tsx prisma/seed.ts",

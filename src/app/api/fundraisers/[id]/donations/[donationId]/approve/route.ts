@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
+import { recordDonationChange } from "@/lib/donation-audit";
 import { validateBody, updateDonationApprovalSchema } from "@/lib/validations";
 import { handleApiError, notFound, badRequest } from "@/lib/api-error";
 import { matchDonationToPledge } from "@/lib/pledge-matching";
@@ -54,15 +55,27 @@ export async function POST(
       peopleId = person.id;
     }
 
-    const updated = await prisma.donation.update({
-      where: { id: donationId },
-      data: {
-        approvalStatus: data.approvalStatus,
-        peopleId,
-      },
-      include: {
-        person: { select: { id: true, firstName: true, lastName: true } },
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const d = await tx.donation.update({
+        where: { id: donationId },
+        data: {
+          approvalStatus: data.approvalStatus,
+          peopleId,
+        },
+        include: {
+          person: { select: { id: true, firstName: true, lastName: true } },
+        },
+      });
+      await recordDonationChange(tx, {
+        action: "APPROVED",
+        actor: { type: "USER" },
+        donationId,
+        fundraiserId: d.fundraiserId,
+        officeId: donation.fundraiser.officeId,
+        before: donation,
+        after: d,
+      });
+      return d;
     });
 
     if (updated.approvalStatus === "APPROVED") {

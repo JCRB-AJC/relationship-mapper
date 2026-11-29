@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
 import { requireOfficeAccess } from "@/lib/office-scope";
+import { recordDonationChange } from "@/lib/donation-audit";
 import { validateBody, updateDonationCalSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -24,16 +25,28 @@ export async function PATCH(
     const existing = await prisma.donation.findFirst({ where: { id: donationId, fundraiserId } });
     if (!existing) return notFound("Donation not found");
 
-    const updated = await prisma.donation.update({
-      where: { id: donationId },
-      data: {
-        ...(data.calWrittenAt !== undefined
-          ? { calWrittenAt: data.calWrittenAt ? new Date(data.calWrittenAt) : null }
-          : {}),
-        ...(data.calSentAt !== undefined
-          ? { calSentAt: data.calSentAt ? new Date(data.calSentAt) : null }
-          : {}),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const d = await tx.donation.update({
+        where: { id: donationId },
+        data: {
+          ...(data.calWrittenAt !== undefined
+            ? { calWrittenAt: data.calWrittenAt ? new Date(data.calWrittenAt) : null }
+            : {}),
+          ...(data.calSentAt !== undefined
+            ? { calSentAt: data.calSentAt ? new Date(data.calSentAt) : null }
+            : {}),
+        },
+      });
+      await recordDonationChange(tx, {
+        action: "UPDATED",
+        actor: { type: "USER" },
+        donationId,
+        fundraiserId,
+        officeId: scope.officeId,
+        before: existing,
+        after: d,
+      });
+      return d;
     });
     return NextResponse.json(updated);
   } catch (error) {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireNonConnector } from "@/lib/api-auth";
+import { recordDonationChange } from "@/lib/donation-audit";
 import { handleApiError } from "@/lib/api-error";
 import { prisma } from "@/lib/prisma";
 
@@ -122,7 +123,33 @@ export async function POST(request: Request) {
       await tx.roleAssignment.updateMany({ where: { peopleId: duplicateId }, data: { peopleId: keeperId } });
       await tx.connection.updateMany({ where: { peopleId: duplicateId }, data: { peopleId: keeperId } });
       await tx.happeningResponse.updateMany({ where: { peopleId: duplicateId }, data: { peopleId: keeperId } });
+      // Donations move too, but each one is money attributed to a person, so
+      // the move is recorded individually rather than vanishing into a bulk
+      // update. Read first: after updateMany there is no way to tell which
+      // rows were affected.
+      const movingDonations = await tx.donation.findMany({
+        where: { peopleId: duplicateId },
+        select: {
+          id: true,
+          fundraiserId: true,
+          peopleId: true,
+          amount: true,
+          qbSyncStatus: true,
+          paymentMethod: true,
+        },
+      });
       await tx.donation.updateMany({ where: { peopleId: duplicateId }, data: { peopleId: keeperId } });
+      for (const moved of movingDonations) {
+        await recordDonationChange(tx, {
+          action: "REATTRIBUTED",
+          actor: { type: "USER" },
+          donationId: moved.id,
+          fundraiserId: moved.fundraiserId,
+          officeId,
+          before: moved,
+          after: { ...moved, peopleId: keeperId },
+        });
+      }
       await tx.emailRecipient.updateMany({ where: { peopleId: duplicateId }, data: { peopleId: keeperId } });
       await tx.personNote.updateMany({ where: { peopleId: duplicateId }, data: { peopleId: keeperId } });
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
+import { recordDonationChange } from "@/lib/donation-audit";
 import { validateBody, createDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { matchDonationToPledge } from "@/lib/pledge-matching";
@@ -100,6 +101,15 @@ export async function POST(
           approvalStatus: data.peopleId || data.partnerId ? "AUTO_APPROVED" : "PENDING",
           donatedAt: data.donatedAt ? new Date(data.donatedAt) : new Date(),
         },
+      });
+
+      await recordDonationChange(tx, {
+        action: "CREATED",
+        actor: { type: "USER" },
+        donationId: newDonation.id,
+        fundraiserId,
+        officeId: fundraiser.officeId,
+        after: newDonation,
       });
 
       await recalcFundraiserTotal(tx, fundraiserId);

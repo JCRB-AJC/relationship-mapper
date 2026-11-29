@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret } from "@/lib/encryption";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
+import { recordDonationChange } from "@/lib/donation-audit";
 
 const ZEFFY_API_BASE = "https://api.zeffy.com/api/v1";
 
@@ -346,7 +347,7 @@ export async function syncZeffyDonations(
         }
 
         await prisma.$transaction(async (tx) => {
-          await tx.donation.create({
+          const created = await tx.donation.create({
             data: {
               fundraiserId,
               amount,
@@ -360,6 +361,15 @@ export async function syncZeffyDonations(
                 ? new Date(payment.created * 1000)
                 : new Date(),
             },
+          });
+
+          await recordDonationChange(tx, {
+            action: "CREATED",
+            actor: { type: "ZEFFY_SYNC", label: "Zeffy sync" },
+            donationId: created.id,
+            fundraiserId,
+            officeId,
+            after: created,
           });
 
           await recalcFundraiserTotal(tx, fundraiserId);
@@ -518,7 +528,7 @@ export async function processZeffyWebhookPayment(
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.donation.create({
+    const created = await tx.donation.create({
       data: {
         fundraiserId,
         amount,
@@ -530,6 +540,15 @@ export async function processZeffyWebhookPayment(
         approvalStatus: peopleId ? "AUTO_APPROVED" : "PENDING",
         donatedAt: payment.created ? new Date(payment.created * 1000) : new Date(),
       },
+    });
+
+    await recordDonationChange(tx, {
+      action: "CREATED",
+      actor: { type: "ZEFFY_SYNC", label: "Zeffy webhook" },
+      donationId: created.id,
+      fundraiserId,
+      officeId,
+      after: created,
     });
 
     await recalcFundraiserTotal(tx, fundraiserId);
