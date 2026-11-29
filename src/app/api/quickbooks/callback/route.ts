@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { encryptSecret } from "@/lib/encryption";
 import { requireAdmin } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 import { exchangeQBCode } from "@/lib/quickbooks";
@@ -39,14 +40,14 @@ export async function GET(request: Request) {
         officeId,
         provider: "quickbooks",
         providerAccountId: realmId,
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token,
+        accessToken: encryptSecret(tokens.access_token),
+        refreshToken: encryptSecret(tokens.refresh_token),
         expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
       },
       update: {
         providerAccountId: realmId,
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token,
+        accessToken: encryptSecret(tokens.access_token),
+        refreshToken: encryptSecret(tokens.refresh_token),
         expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
       },
     });

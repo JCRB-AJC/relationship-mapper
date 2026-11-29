@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { encryptSecret, decryptSecret } from "@/lib/encryption";
 
 const CC_AUTH_BASE = "https://authz.constantcontact.com/oauth2/default/v1";
 const CC_TOKEN_URL = `${CC_AUTH_BASE}/token`;
@@ -67,13 +68,13 @@ export async function storeTokens(
     create: {
       officeId,
       provider: "constant_contact",
-      accessToken,
-      refreshToken,
+      accessToken: encryptSecret(accessToken),
+      refreshToken: encryptSecret(refreshToken),
       expiresAt: new Date(Date.now() + expiresIn * 1000),
     },
     update: {
-      accessToken,
-      refreshToken,
+      accessToken: encryptSecret(accessToken),
+      refreshToken: encryptSecret(refreshToken),
       expiresAt: new Date(Date.now() + expiresIn * 1000),
     },
   });
@@ -115,7 +116,7 @@ async function getAccessToken(officeId: string): Promise<string> {
   // If the token is still valid for at least another minute, use it. The 60s
   // margin avoids handing back a token that expires mid-request (→ a 401).
   if (token.expiresAt.getTime() > Date.now() + 60_000) {
-    return token.accessToken;
+    return decryptSecret(token.accessToken);
   }
 
   // Refresh the token
@@ -131,7 +132,7 @@ async function getAccessToken(officeId: string): Promise<string> {
     },
     body: new URLSearchParams({
       grant_type: "refresh_token",
-      refresh_token: token.refreshToken,
+      refresh_token: decryptSecret(token.refreshToken),
     }),
   });
 
@@ -146,8 +147,8 @@ async function getAccessToken(officeId: string): Promise<string> {
       officeId_provider: { officeId, provider: "constant_contact" },
     },
     data: {
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token,
+      accessToken: encryptSecret(data.access_token),
+      refreshToken: encryptSecret(data.refresh_token),
       expiresAt: new Date(Date.now() + data.expires_in * 1000),
     },
   });

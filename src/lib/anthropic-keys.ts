@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { encryptSecret, decryptSecret } from "@/lib/encryption";
 
 /**
  * Per-office Anthropic API keys.
@@ -21,12 +22,12 @@ export async function storeAnthropicApiKey(
     create: {
       officeId,
       provider: "anthropic",
-      accessToken: apiKey,
+      accessToken: encryptSecret(apiKey),
       refreshToken: "",
       expiresAt: new Date("2099-12-31"),
     },
     update: {
-      accessToken: apiKey,
+      accessToken: encryptSecret(apiKey),
     },
   });
 }
@@ -37,7 +38,8 @@ export async function getAnthropicApiKey(officeId: string): Promise<string | nul
       officeId_provider: { officeId, provider: "anthropic" },
     },
   });
-  return token?.accessToken ?? null;
+  if (!token?.accessToken) return null;
+  return decryptSecret(token.accessToken);
 }
 
 export async function isAnthropicConnected(officeId: string): Promise<boolean> {
