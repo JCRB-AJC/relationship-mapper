@@ -1,6 +1,12 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
+import {
+  checkLoginRateLimit,
+  recordFailedLogin,
+  clearLoginAttempts,
+  getClientIp,
+} from "@/lib/login-rate-limit";
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/types";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +18,17 @@ import {
   parseTransports,
 } from "@/lib/webauthn";
 
+/**
+ * Thrown when an email or IP has made too many failed password attempts.
+ * The `code` surfaces to the sign-in form as `result.code` so it can show a
+ * "too many attempts" message instead of "invalid email or password" — a
+ * locked-out staff member should be told why, not left guessing at a password
+ * that is actually correct.
+ */
+class TooManyAttemptsError extends CredentialsSignin {
+  code = "too_many_attempts";
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   providers: [
@@ -20,22 +37,39 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         if (!credentials?.email || !credentials?.password) return null;
 
+        const email = credentials.email as string;
+        const ipAddress = getClientIp(request);
+
+        // Brute-force check runs before any password comparison, so a
+        // locked-out attacker gets no timing signal about whether the
+        // account exists.
+        const { limited } = await checkLoginRateLimit(email, ipAddress);
+        if (limited) throw new TooManyAttemptsError();
+
         const user = await prisma.user.findUnique({
-          where: { email: credentials.email as string },
+          where: { email },
           include: { office: { select: { isSiloed: true } } },
         });
 
-        if (!user) return null;
+        if (!user) {
+          await recordFailedLogin(email, ipAddress);
+          return null;
+        }
 
         const isValid = await bcrypt.compare(
           credentials.password as string,
           user.password
         );
 
-        if (!isValid) return null;
+        if (!isValid) {
+          await recordFailedLogin(email, ipAddress);
+          return null;
+        }
+
+        await clearLoginAttempts(email);
 
         return {
           id: user.id,
