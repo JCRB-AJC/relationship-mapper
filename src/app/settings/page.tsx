@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { DIETARY_OPTIONS } from "@/lib/seating-constants";
+import DonationAuditSection from "@/components/settings/DonationAuditSection";
 import { useSession } from "next-auth/react";
 
 interface Tag {
@@ -3218,6 +3219,7 @@ export default function SettingsPage() {
 
         </div>
       )}
+      {canManageUsers && <DonationAuditSection />}
     </div>
   );
 }
