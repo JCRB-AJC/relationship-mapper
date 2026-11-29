@@ -54,7 +54,12 @@ export default function LoginModal({
     setLoading(false);
 
     if (result?.error) {
-      setError("Invalid email or password");
+      // "15 minutes" mirrors WINDOW_MINUTES in src/lib/login-rate-limit.ts.
+      setError(
+        result.code === "too_many_attempts"
+          ? "Too many failed sign-in attempts. For security, this is locked for about 15 minutes. Passkey sign-in still works."
+          : "Invalid email or password"
+      );
     } else {
       setRedirecting(true);
       router.push("/dashboard");

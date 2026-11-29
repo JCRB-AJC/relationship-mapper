@@ -82,6 +82,21 @@ model Passkey {
   @@map("passkey")
 }
 
+/// One row per FAILED password sign-in attempt. Rows are only written on
+/// failure, are cleared on a successful sign-in, and are pruned once they fall
+/// outside the lockout window — so this table stays small. Never stores the
+/// attempted password.
+model LoginAttempt {
+  id        String   @id @default(uuid())
+  email     String
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([email, createdAt])
+  @@index([ipAddress, createdAt])
+  @@map("login_attempt")
+}
+
 // ─── Lookup Tables ───────────────────────────────────────────────────────────
 
 model OrganizationType {
