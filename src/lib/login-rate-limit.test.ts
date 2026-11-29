@@ -219,6 +219,107 @@ describe("reserveLoginAttempt", () => {
   });
 });
 
+describe("a real sequence of attempts, the way production runs it", () => {
+  /**
+   * The tests above stub each count directly, which checks the threshold
+   * logic but never exercises the sequence. An off-by-one in the post-insert
+   * comparison passed all of them and only showed up when the limiter was
+   * run against the live site: it blocked on the 5th try instead of allowing
+   * 5 and blocking the 6th.
+   *
+   * This mock keeps real rows, so calling reserveLoginAttempt repeatedly
+   * behaves as it does in production.
+   */
+  let rows: { email: string; ipAddress: string | null }[] = [];
+
+  const matches = (
+    row: { email: string; ipAddress: string | null },
+    where: { email?: string; ipAddress?: string }
+  ) =>
+    (where.email === undefined || row.email === where.email) &&
+    (where.ipAddress === undefined || row.ipAddress === where.ipAddress);
+
+  beforeEach(() => {
+    rows = [];
+
+    mp.loginAttempt.create.mockImplementation(
+      ({ data }: { data: { email: string; ipAddress: string | null } }) => {
+        rows.push(data);
+        return Promise.resolve(data);
+      }
+    );
+
+    mp.loginAttempt.count.mockImplementation(
+      ({ where }: { where: { email?: string; ipAddress?: string } }) =>
+        Promise.resolve(rows.filter((r) => matches(r, where)).length)
+    );
+
+    mp.loginAttempt.deleteMany.mockImplementation(
+      ({
+        where,
+      }: {
+        where: { email?: string; ipAddress?: string; createdAt?: unknown };
+      }) => {
+        // The opportunistic prune targets old rows only; nothing here is old.
+        if (where.createdAt) return Promise.resolve({ count: 0 });
+        const before = rows.length;
+        rows = rows.filter((r) => !matches(r, where));
+        return Promise.resolve({ count: before - rows.length });
+      }
+    );
+  });
+
+  it("allows exactly MAX_ATTEMPTS_PER_EMAIL_IP tries, then blocks", async () => {
+    const limited: boolean[] = [];
+    for (let i = 0; i < MAX_ATTEMPTS_PER_EMAIL_IP + 2; i++) {
+      limited.push((await reserveLoginAttempt("user@jcrb.org", IP)).limited);
+    }
+
+    // Zero-indexed, so the first block lands on try number MAX + 1.
+    expect(limited.indexOf(true)).toBe(MAX_ATTEMPTS_PER_EMAIL_IP);
+  });
+
+  it("does not grow the table once blocked", async () => {
+    for (let i = 0; i < MAX_ATTEMPTS_PER_EMAIL_IP + 5; i++) {
+      await reserveLoginAttempt("user@jcrb.org", IP);
+    }
+
+    expect(rows.length).toBe(MAX_ATTEMPTS_PER_EMAIL_IP);
+  });
+
+  it("a successful sign-in resets the allowance", async () => {
+    for (let i = 0; i < MAX_ATTEMPTS_PER_EMAIL_IP - 1; i++) {
+      await reserveLoginAttempt("user@jcrb.org", IP);
+    }
+    await clearLoginAttempts("user@jcrb.org", IP);
+
+    const after = await reserveLoginAttempt("user@jcrb.org", IP);
+
+    expect(after.limited).toBe(false);
+    expect(rows.length).toBe(1);
+  });
+
+  it("one person's lockout does not block a colleague on the same IP", async () => {
+    for (let i = 0; i < MAX_ATTEMPTS_PER_EMAIL_IP + 1; i++) {
+      await reserveLoginAttempt("locked@jcrb.org", IP);
+    }
+
+    const colleague = await reserveLoginAttempt("colleague@jcrb.org", IP);
+
+    expect(colleague.limited).toBe(false);
+  });
+
+  it("an attacker elsewhere cannot lock a staff member out", async () => {
+    for (let i = 0; i < MAX_ATTEMPTS_PER_EMAIL_IP + 3; i++) {
+      await reserveLoginAttempt("victim@jcrb.org", OTHER_IP);
+    }
+
+    const victim = await reserveLoginAttempt("victim@jcrb.org", IP);
+
+    expect(victim.limited).toBe(false);
+  });
+});
+
 describe("clearLoginAttempts", () => {
   it("clears only this email and IP, leaving evidence of attacks from elsewhere", async () => {
     await clearLoginAttempts("User@JCRB.org", IP);
