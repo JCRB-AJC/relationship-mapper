@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, updateFundraiserSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -107,6 +107,11 @@ export async function PUT(
     const scope = await requireOfficeAccess("fundraiser", id, "write");
     if (!scope.ok) return scope.response;
     const data = validation.data;
+    const refs = await requireOfficeAccessAll([
+      ["event", data.eventId],
+      ["tag", data.solicitorTagId],
+    ]);
+    if (!refs.ok) return refs.response;
     const fundraiser = await prisma.fundraiser.update({
       where: { id },
       data: {

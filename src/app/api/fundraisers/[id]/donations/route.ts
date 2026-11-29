@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, createDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { matchDonationToPledge } from "@/lib/pledge-matching";
@@ -52,6 +52,12 @@ export async function POST(
     const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
     if (!scope.ok) return scope.response;
     const data = validation.data;
+    const refs = await requireOfficeAccessAll([
+      ["person", data.peopleId],
+      ["partner", data.partnerId],
+      ["sponsorshipLevel", data.sponsorshipLevelId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     // Use a transaction to create donation and update currentAmount atomically
     const { donation, eventId } = await prisma.$transaction(async (tx) => {

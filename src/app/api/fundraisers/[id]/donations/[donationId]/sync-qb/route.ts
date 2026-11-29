@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound, badRequest } from "@/lib/api-error";
 import { syncDonationsByDay, isQBConnected } from "@/lib/quickbooks";
 
@@ -17,6 +18,8 @@ export async function POST(
 
   try {
     const { id, donationId } = await params;
+    const scope = await requireOfficeAccess("donation", donationId, "write");
+    if (!scope.ok) return scope.response;
     const donation = await prisma.donation.findUnique({
       where: { id: donationId },
       include: { fundraiser: { select: { officeId: true } } },
