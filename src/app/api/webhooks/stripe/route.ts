@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { constructWebhookEvent } from "@/lib/stripe";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
+import { recordDonationChange } from "@/lib/donation-audit";
 
 export async function POST(request: Request) {
   const body = await request.text();
@@ -107,7 +108,7 @@ async function handleCheckoutCompleted(session: any) {
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.donation.create({
+    const created = await tx.donation.create({
       data: {
         fundraiserId,
         amount,
@@ -127,6 +128,15 @@ async function handleCheckoutCompleted(session: any) {
         approvalStatus: peopleId ? "AUTO_APPROVED" : "PENDING",
         donatedAt: new Date(),
       },
+    });
+
+    await recordDonationChange(tx, {
+      action: "CREATED",
+      actor: { type: "STRIPE_WEBHOOK", label: "Stripe checkout" },
+      donationId: created.id,
+      fundraiserId,
+      officeId: fundraiser.officeId,
+      after: created,
     });
 
     await recalcFundraiserTotal(tx, fundraiserId);
@@ -182,6 +192,7 @@ async function handleRecurringPayment(invoice: any) {
     where: { stripeSubId: subscriptionId },
     select: {
       fundraiserId: true,
+      fundraiser: { select: { officeId: true } },
       donorName: true,
       donorEmail: true,
       peopleId: true,
@@ -204,7 +215,7 @@ async function handleRecurringPayment(invoice: any) {
   const amount = invoice.amount_paid || 0;
 
   await prisma.$transaction(async (tx) => {
-    await tx.donation.create({
+    const created = await tx.donation.create({
       data: {
         fundraiserId: originalDonation.fundraiserId,
         amount,
@@ -224,6 +235,15 @@ async function handleRecurringPayment(invoice: any) {
       },
     });
 
+    await recordDonationChange(tx, {
+      action: "CREATED",
+      actor: { type: "STRIPE_WEBHOOK", label: "Stripe recurring payment" },
+      donationId: created.id,
+      fundraiserId: originalDonation.fundraiserId,
+      officeId: originalDonation.fundraiser.officeId,
+      after: created,
+    });
+
     await recalcFundraiserTotal(tx, originalDonation.fundraiserId);
   });
 }
@@ -235,7 +255,15 @@ async function handleRefund(charge: any) {
 
   const donation = await prisma.donation.findUnique({
     where: { stripePaymentId: paymentId },
-    select: { id: true, fundraiserId: true, amount: true, notes: true },
+    select: {
+      id: true,
+      fundraiserId: true,
+      amount: true,
+      notes: true,
+      qbSyncStatus: true,
+      paymentMethod: true,
+      fundraiser: { select: { officeId: true } },
+    },
   });
   if (!donation) return;
 
@@ -251,12 +279,21 @@ async function handleRefund(charge: any) {
   const refundNote = `Refunded $${(refunded / 100).toFixed(2)} via Stripe on ${stamp} (original $${(original / 100).toFixed(2)}).`;
 
   await prisma.$transaction(async (tx) => {
-    await tx.donation.update({
+    const updated = await tx.donation.update({
       where: { id: donation.id },
       data: {
         amount: net,
         notes: donation.notes ? `${donation.notes}\n${refundNote}` : refundNote,
       },
+    });
+    await recordDonationChange(tx, {
+      action: "UPDATED",
+      actor: { type: "STRIPE_WEBHOOK", label: "Stripe refund" },
+      donationId: donation.id,
+      fundraiserId: donation.fundraiserId,
+      officeId: donation.fundraiser.officeId,
+      before: donation,
+      after: updated,
     });
     await recalcFundraiserTotal(tx, donation.fundraiserId);
   });

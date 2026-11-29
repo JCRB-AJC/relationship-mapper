@@ -180,6 +180,26 @@ history drift apart and the next real migration can fail. Preview and
 development deployments deliberately skip migrations because they share the
 production `DATABASE_URL`.
 
+### Donation Audit Log
+
+Every change to a donation is recorded in `donation_audit_log` (issue #76).
+Once Network for Good is retired this app is the only place donation details
+live — QuickBooks holds daily deposit totals, not transactions — so history
+that is not captured cannot be reconstructed.
+
+If you write a donation, call `recordDonationChange()` from
+`src/lib/donation-audit.ts` **inside the same transaction**, passing the `tx`
+client. It fails closed: if the history cannot be written, the change is not
+made. A donation that fails to save is visible and fixable; one that saves
+with no history is invisible and permanent.
+
+`src/lib/donation-audit-coverage.test.ts` fails CI if a file writes donations
+without recording the change. The audit table has no foreign key to
+`Donation` on purpose — the entry written when a donation is deleted has to
+outlive the row it describes.
+
+Not yet done: soft-delete (`deletedAt`), the second half of issue #76.
+
 ### Validation
 - Every API route that accepts a body uses Zod schemas from `src/lib/validations/`
 - Schemas are re-exported from `src/lib/validations/index.ts`

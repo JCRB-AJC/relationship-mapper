@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
 import { requireOfficeAccess } from "@/lib/office-scope";
+import { recordDonationChange } from "@/lib/donation-audit";
 import { validateBody, updateDonationSeatPlanSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -35,13 +36,25 @@ export async function PATCH(
       }
     }
 
-    const updated = await prisma.donation.update({
-      where: { id: donationId },
-      data: {
-        ...(data.assumedSeats !== undefined ? { assumedSeats: data.assumedSeats } : {}),
-        ...(data.seatsReleased !== undefined ? { seatsReleased: data.seatsReleased } : {}),
-        ...(data.attendancePlan !== undefined ? { attendancePlan: data.attendancePlan } : {}),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const d = await tx.donation.update({
+        where: { id: donationId },
+        data: {
+          ...(data.assumedSeats !== undefined ? { assumedSeats: data.assumedSeats } : {}),
+          ...(data.seatsReleased !== undefined ? { seatsReleased: data.seatsReleased } : {}),
+          ...(data.attendancePlan !== undefined ? { attendancePlan: data.attendancePlan } : {}),
+        },
+      });
+      await recordDonationChange(tx, {
+        action: "UPDATED",
+        actor: { type: "USER" },
+        donationId,
+        fundraiserId,
+        officeId: scope.officeId,
+        before: existing,
+        after: d,
+      });
+      return d;
     });
     return NextResponse.json(updated);
   } catch (error) {
