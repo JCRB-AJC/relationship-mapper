@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, updateInviteSchema } from "@/lib/validations";
 import { handleApiError, notFound, conflict } from "@/lib/api-error";
 
@@ -22,6 +22,8 @@ export async function PUT(
     const scope = await requireOfficeAccess("eventInvite", inviteId, "write");
     if (!scope.ok) return scope.response;
     const data = validation.data;
+    const refs = await requireOfficeAccessAll([["person", data.peopleId]]);
+    if (!refs.ok) return refs.response;
 
     const invite = await prisma.eventInvite.findUnique({
       where: { id: inviteId },

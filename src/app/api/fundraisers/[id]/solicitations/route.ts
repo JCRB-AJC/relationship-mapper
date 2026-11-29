@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { handleApiError, conflict } from "@/lib/api-error";
 import { createPledgeSchema } from "@/lib/validations";
 
@@ -48,6 +48,17 @@ export async function POST(
     const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
     if (!scope.ok) return scope.response;
     const body = await request.json();
+
+    // This route accepts two body shapes (bulk peopleIds, or a single pledge),
+    // so every id either shape can carry is checked before anything is written.
+    const refs = await requireOfficeAccessAll([
+      ["person", body.peopleIds],
+      ["person", body.peopleId],
+      ["person", body.solicitorId],
+      ["partner", body.partnerId],
+      ["sponsorshipLevel", body.sponsorshipLevelId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     // Bulk add to ask list (existing flow): { peopleIds: [...] }
     if (Array.isArray(body.peopleIds)) {

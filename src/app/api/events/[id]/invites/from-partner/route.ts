@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, inviteFromPartnerSchema } from "@/lib/validations";
 import { handleApiError, badRequest } from "@/lib/api-error";
 
@@ -19,6 +19,8 @@ export async function POST(
     const { id: eventId } = await params;
     const scope = await requireOfficeAccess("event", eventId, "write");
     if (!scope.ok) return scope.response;
+    const refs = await requireOfficeAccessAll([["partner", validation.data.partnerId]]);
+    if (!refs.ok) return refs.response;
     const { partnerId, roleIds, rsvpStatus = "PENDING", meal = "Standard", dietary = [], ticketType = "Regular", seatingRequest, tableRequest, sponsoredSeats, seatsUsing } = validation.data;
     const rsvpDate = rsvpStatus !== "PENDING" ? new Date() : null;
     const sharedFields = { rsvpStatus, meal, dietary, ticketType, ...(seatingRequest ? { seatingRequest } : {}), ...(tableRequest ? { tableRequest } : {}), ...(rsvpDate ? { rsvpDate } : {}), ...(sponsoredSeats ? { sponsoredSeats } : {}) };

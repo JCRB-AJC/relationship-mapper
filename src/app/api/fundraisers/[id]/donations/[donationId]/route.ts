@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
-import { requireOfficeAccess } from "@/lib/office-scope";
+import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { validateBody, updateDonationSeatsSchema, editDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
@@ -130,6 +130,10 @@ export async function PUT(
     const scope = await requireOfficeAccess("donation", donationId, "write");
     if (!scope.ok) return scope.response;
     const data = validation.data;
+    const refs = await requireOfficeAccessAll([
+      ["sponsorshipLevel", data.sponsorshipLevelId],
+    ]);
+    if (!refs.ok) return refs.response;
 
     const existing = await prisma.donation.findFirst({
       where: { id: donationId, fundraiserId },

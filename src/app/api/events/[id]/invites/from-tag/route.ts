@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, badRequest, notFound } from "@/lib/api-error";
 import { getOfficeFilter } from "@/lib/office-filter";
 import { z } from "zod";
@@ -20,6 +21,10 @@ export async function POST(
 
   try {
     const { id: eventId } = await params;
+    // The people pulled below are office-filtered, but the event they are
+    // added to was not checked.
+    const scope = await requireOfficeAccess("event", eventId, "write");
+    if (!scope.ok) return scope.response;
     const { tagId } = validation.data;
     const officeFilter = await getOfficeFilter();
     const officeId = (officeFilter as { officeId?: string }).officeId;
