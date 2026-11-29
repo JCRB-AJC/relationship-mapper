@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound } from "@/lib/api-error";
 
 const APPROVED = ["AUTO_APPROVED", "APPROVED"];
@@ -14,6 +15,8 @@ export async function GET(
 
   try {
     const { id: fundraiserId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "read");
+    if (!scope.ok) return scope.response;
     const { searchParams } = new URL(request.url);
     const compareId = searchParams.get("compareToFundraiserId");
 

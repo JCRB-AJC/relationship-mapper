@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, updateDonationSeatsSchema, editDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
@@ -14,6 +15,8 @@ export async function GET(
 
   try {
     const { donationId } = await params;
+    const scope = await requireOfficeAccess("donation", donationId, "read");
+    if (!scope.ok) return scope.response;
     const donation = await prisma.donation.findUnique({
       where: { id: donationId },
       include: {
@@ -39,6 +42,10 @@ export async function PATCH(
 
   try {
     const { id: fundraiserId, donationId } = await params;
+    // Scoped on the donation, not the fundraiser in the URL: otherwise a user
+    // could pair their own fundraiser's id with another office's donation id.
+    const scope = await requireOfficeAccess("donation", donationId, "write");
+    if (!scope.ok) return scope.response;
     const { seatsUsed, sponsoredSeats, seatsChangeNote } = validation.data;
 
     const donation = await prisma.donation.findUnique({
@@ -120,6 +127,8 @@ export async function PUT(
 
   try {
     const { id: fundraiserId, donationId } = await params;
+    const scope = await requireOfficeAccess("donation", donationId, "write");
+    if (!scope.ok) return scope.response;
     const data = validation.data;
 
     const existing = await prisma.donation.findFirst({
@@ -246,6 +255,8 @@ export async function DELETE(
 
   try {
     const { id, donationId } = await params;
+    const scope = await requireOfficeAccess("donation", donationId, "write");
+    if (!scope.ok) return scope.response;
     const donation = await prisma.donation.findUnique({
       where: { id: donationId },
     });

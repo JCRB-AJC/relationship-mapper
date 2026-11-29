@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth, requireNonViewer } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, updateConnectionSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 
@@ -13,6 +14,8 @@ export async function GET(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("connection", id, "read");
+    if (!scope.ok) return scope.response;
     const connection = await prisma.connection.findUnique({
       where: { id },
       include: {
@@ -45,6 +48,8 @@ export async function PUT(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("connection", id, "write");
+    if (!scope.ok) return scope.response;
     const data = validation.data;
     const connection = await prisma.connection.update({
       where: { id },
@@ -71,6 +76,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("connection", id, "write");
+    if (!scope.ok) return scope.response;
     await prisma.connection.delete({ where: { id } });
     return NextResponse.json({ message: "Connection deleted" });
   } catch (error) {

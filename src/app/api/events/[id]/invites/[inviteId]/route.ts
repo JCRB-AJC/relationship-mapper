@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, updateInviteSchema } from "@/lib/validations";
 import { handleApiError, notFound, conflict } from "@/lib/api-error";
 
@@ -16,6 +17,10 @@ export async function PUT(
 
   try {
     const { inviteId } = await params;
+    // Scoped on the invite itself, which resolves its office through its own
+    // event — so the event id in the URL cannot be used to borrow access.
+    const scope = await requireOfficeAccess("eventInvite", inviteId, "write");
+    if (!scope.ok) return scope.response;
     const data = validation.data;
 
     const invite = await prisma.eventInvite.findUnique({
@@ -76,6 +81,8 @@ export async function DELETE(
 
   try {
     const { inviteId } = await params;
+    const scope = await requireOfficeAccess("eventInvite", inviteId, "write");
+    if (!scope.ok) return scope.response;
     await prisma.eventInvite.delete({ where: { id: inviteId } });
     return NextResponse.json({ message: "Invite removed" });
   } catch (error) {

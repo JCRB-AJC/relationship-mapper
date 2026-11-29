@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { validateBody, createSolicitationNoteSchema } from "@/lib/validations";
 
@@ -16,6 +17,8 @@ export async function POST(
 
   try {
     const { id: fundraiserId, solId } = await params;
+    const scope = await requireOfficeAccess("fundraiser", fundraiserId, "write");
+    if (!scope.ok) return scope.response;
     const solicitation = await prisma.fundraiserSolicitation.findFirst({
       where: { id: solId, fundraiserId },
     });

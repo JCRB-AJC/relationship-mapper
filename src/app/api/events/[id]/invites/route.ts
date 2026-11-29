@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { validateBody, bulkCreateInvitesSchema } from "@/lib/validations";
 import { handleApiError, conflict } from "@/lib/api-error";
 
@@ -13,6 +14,8 @@ export async function GET(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("event", id, "read");
+    if (!scope.ok) return scope.response;
     const invites = await prisma.eventInvite.findMany({
       where: { eventId: id },
       include: { person: true },
@@ -36,6 +39,8 @@ export async function POST(
 
   try {
     const { id: eventId } = await params;
+    const scope = await requireOfficeAccess("event", eventId, "write");
+    if (!scope.ok) return scope.response;
     const { peopleIds = [], guests = [], placeholderCount, notes, rsvpStatus = "PENDING", meal = "Standard", dietary = [], ticketType = "Regular", seatingRequest, tableRequest, group } = validation.data;
     const rsvpDate = rsvpStatus !== "PENDING" ? new Date() : null;
     const sharedFields = { rsvpStatus, meal, dietary, ticketType, ...(seatingRequest ? { seatingRequest } : {}), ...(tableRequest ? { tableRequest } : {}), ...(rsvpDate ? { rsvpDate } : {}), ...(group ? { group } : {}) };

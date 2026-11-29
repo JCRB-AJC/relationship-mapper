@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
+import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError } from "@/lib/api-error";
 import { validateBody, updatePartnerRoleSchema } from "@/lib/validations";
 
@@ -14,6 +15,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("partnerRole", id, "write");
+    if (!scope.ok) return scope.response;
     await prisma.partnerRole.delete({ where: { id } });
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -31,6 +34,8 @@ export async function PATCH(
 
   try {
     const { id } = await params;
+    const scope = await requireOfficeAccess("partnerRole", id, "write");
+    if (!scope.ok) return scope.response;
 
     const validation = await validateBody(request, updatePartnerRoleSchema);
     if (!validation.success) return validation.response;
