@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { encryptSecret, decryptSecret } from "@/lib/encryption";
+import { encryptSecret, decryptSecret, assertEncryptionKeyUsable } from "@/lib/encryption";
 
 const CC_AUTH_BASE = "https://authz.constantcontact.com/oauth2/default/v1";
 const CC_TOKEN_URL = `${CC_AUTH_BASE}/token`;
@@ -118,6 +118,10 @@ async function getAccessToken(officeId: string): Promise<string> {
   if (token.expiresAt.getTime() > Date.now() + 60_000) {
     return decryptSecret(token.accessToken);
   }
+
+  // The provider rotates the refresh token during this exchange, so a key
+  // that cannot encrypt the result would lose it. Fail before the call.
+  assertEncryptionKeyUsable();
 
   // Refresh the token
   const credentials = Buffer.from(

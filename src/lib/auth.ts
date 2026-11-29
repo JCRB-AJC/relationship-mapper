@@ -2,8 +2,7 @@ import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import {
-  checkLoginRateLimit,
-  recordFailedLogin,
+  reserveLoginAttempt,
   clearLoginAttempts,
   getClientIp,
 } from "@/lib/login-rate-limit";
@@ -43,10 +42,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const email = credentials.email as string;
         const ipAddress = getClientIp(request);
 
-        // Brute-force check runs before any password comparison, so a
-        // locked-out attacker gets no timing signal about whether the
-        // account exists.
-        const { limited } = await checkLoginRateLimit(email, ipAddress);
+        // Records the attempt and checks the thresholds before any password
+        // comparison: a locked-out attacker gets no timing signal about
+        // whether the account exists, and concurrent guesses are counted
+        // against each other rather than all passing a stale count.
+        const { limited } = await reserveLoginAttempt(email, ipAddress);
         if (limited) throw new TooManyAttemptsError();
 
         const user = await prisma.user.findUnique({
@@ -54,22 +54,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           include: { office: { select: { isSiloed: true } } },
         });
 
-        if (!user) {
-          await recordFailedLogin(email, ipAddress);
-          return null;
-        }
+        // No recordFailedLogin here: reserveLoginAttempt already wrote the
+        // row, and leaving it in place is what makes this attempt count.
+        if (!user) return null;
 
         const isValid = await bcrypt.compare(
           credentials.password as string,
           user.password
         );
 
-        if (!isValid) {
-          await recordFailedLogin(email, ipAddress);
-          return null;
-        }
+        if (!isValid) return null;
 
-        await clearLoginAttempts(email);
+        await clearLoginAttempts(email, ipAddress);
 
         return {
           id: user.id,

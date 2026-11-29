@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
-  checkLoginRateLimit,
-  recordFailedLogin,
+  reserveLoginAttempt,
   clearLoginAttempts,
   normalizeEmail,
   getClientIp,
-  MAX_ATTEMPTS_PER_EMAIL,
+  MAX_ATTEMPTS_PER_EMAIL_IP,
   MAX_ATTEMPTS_PER_IP,
+  MAX_ATTEMPTS_PER_EMAIL,
 } from "./login-rate-limit";
 
 // ─── Prisma mock ──────────────────────────────────────────────────────────────
@@ -34,12 +34,31 @@ const mp = prisma as unknown as {
   };
 };
 
+const IP = "203.0.113.5";
+const OTHER_IP = "198.51.100.9";
+
+/**
+ * Stubs the three counts the limiter makes. `pair` is the email+IP bucket,
+ * `ip` is every email from that IP, `email` is that email from every IP.
+ */
+function counts({ pair = 0, ip = 0, email = 0 } = {}) {
+  mp.loginAttempt.count.mockImplementation(
+    ({ where }: { where: { email?: string; ipAddress?: string } }) => {
+      if (where.email && where.ipAddress) return Promise.resolve(pair);
+      if (where.ipAddress) return Promise.resolve(ip);
+      if (where.email) return Promise.resolve(email);
+      return Promise.resolve(0);
+    }
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   mp.loginAttempt.findFirst.mockResolvedValue({ createdAt: new Date() });
   mp.loginAttempt.create.mockResolvedValue({});
   mp.loginAttempt.deleteMany.mockResolvedValue({ count: 0 });
+  counts();
 });
 
 describe("normalizeEmail", () => {
@@ -69,97 +88,148 @@ describe("getClientIp", () => {
   });
 });
 
-describe("checkLoginRateLimit", () => {
-  it("allows an attempt below both thresholds", async () => {
-    mp.loginAttempt.count.mockResolvedValue(1);
+describe("reserveLoginAttempt", () => {
+  it("allows an attempt below every threshold", async () => {
+    counts({ pair: 1, ip: 3, email: 2 });
 
-    const result = await checkLoginRateLimit("user@jcrb.org", "203.0.113.5");
+    const result = await reserveLoginAttempt("user@jcrb.org", IP);
 
     expect(result.limited).toBe(false);
-    expect(result.retryAfterMinutes).toBe(0);
   });
 
-  it("blocks once the per-email threshold is reached", async () => {
-    mp.loginAttempt.count.mockImplementation(
-      ({ where }: { where: { email?: string } }) =>
-        Promise.resolve(where.email ? MAX_ATTEMPTS_PER_EMAIL : 0)
-    );
+  it("blocks once the same email and IP reach the pair threshold", async () => {
+    counts({ pair: MAX_ATTEMPTS_PER_EMAIL_IP });
 
-    const result = await checkLoginRateLimit("user@jcrb.org", "203.0.113.5");
+    const result = await reserveLoginAttempt("user@jcrb.org", IP);
 
     expect(result.limited).toBe(true);
     expect(result.retryAfterMinutes).toBeGreaterThan(0);
   });
 
-  it("blocks a single IP spraying many different accounts", async () => {
-    mp.loginAttempt.count.mockImplementation(
-      ({ where }: { where: { email?: string } }) =>
-        Promise.resolve(where.email ? 1 : MAX_ATTEMPTS_PER_IP)
-    );
+  it("blocks one IP spraying many different accounts", async () => {
+    counts({ pair: 1, ip: MAX_ATTEMPTS_PER_IP });
 
-    const result = await checkLoginRateLimit("user@jcrb.org", "203.0.113.5");
+    const result = await reserveLoginAttempt("user@jcrb.org", IP);
 
     expect(result.limited).toBe(true);
   });
 
-  it("keys the per-email count on the normalized address", async () => {
-    mp.loginAttempt.count.mockResolvedValue(0);
+  it("blocks a distributed attack on one email via the high backstop", async () => {
+    counts({ pair: 1, ip: 2, email: MAX_ATTEMPTS_PER_EMAIL });
 
-    await checkLoginRateLimit("  Admin@JCRB.org ", null);
+    const result = await reserveLoginAttempt("user@jcrb.org", IP);
 
-    expect(mp.loginAttempt.count).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ email: "admin@jcrb.org" }),
-      })
-    );
+    expect(result.limited).toBe(true);
   });
 
-  it("skips the IP query when no IP is available", async () => {
-    mp.loginAttempt.count.mockResolvedValue(0);
+  // ── The denial-of-service fix ─────────────────────────────────────────────
 
-    await checkLoginRateLimit("user@jcrb.org", null);
+  it("does NOT lock a staff member out because an attacker elsewhere failed against their email", async () => {
+    // Attacker on another network has burned through the pair limit, which
+    // counts against THEIR pair, not this one. The victim's own pair is clean
+    // and the email backstop is nowhere near.
+    counts({ pair: 0, ip: 0, email: MAX_ATTEMPTS_PER_EMAIL_IP * 3 });
 
-    expect(mp.loginAttempt.count).toHaveBeenCalledTimes(1);
-  });
-
-  it("fails open if the database errors, so a limiter fault cannot lock everyone out", async () => {
-    mp.loginAttempt.count.mockRejectedValue(new Error("connection lost"));
-
-    const result = await checkLoginRateLimit("user@jcrb.org", "203.0.113.5");
+    const result = await reserveLoginAttempt("victim@jcrb.org", OTHER_IP);
 
     expect(result.limited).toBe(false);
   });
-});
 
-describe("recordFailedLogin", () => {
-  it("stores the normalized email and IP, and never a password", async () => {
-    await recordFailedLogin("  User@JCRB.org ", "203.0.113.5");
+  it("still lets a colleague sign in when someone else on the same IP is locked out", async () => {
+    // The shared office IP is busy but under its own cap, and this person's
+    // own pair has no failures.
+    counts({ pair: 0, ip: MAX_ATTEMPTS_PER_IP - 1, email: 0 });
+
+    const result = await reserveLoginAttempt("colleague@jcrb.org", IP);
+
+    expect(result.limited).toBe(false);
+  });
+
+  // ── The race fix ──────────────────────────────────────────────────────────
+
+  it("records the attempt before judging it, so concurrent guesses count against each other", async () => {
+    counts({ pair: 1 });
+
+    await reserveLoginAttempt("user@jcrb.org", IP);
 
     expect(mp.loginAttempt.create).toHaveBeenCalledWith({
-      data: { email: "user@jcrb.org", ipAddress: "203.0.113.5" },
+      data: { email: "user@jcrb.org", ipAddress: IP },
     });
+    // Counted once before the write and once after it.
+    const pairCalls = mp.loginAttempt.count.mock.calls.filter(
+      ([args]) => args.where.email && args.where.ipAddress
+    );
+    expect(pairCalls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("writes nothing when already blocked, so retrying cannot extend the lockout", async () => {
+    counts({ pair: MAX_ATTEMPTS_PER_EMAIL_IP });
+
+    await reserveLoginAttempt("user@jcrb.org", IP);
+
+    expect(mp.loginAttempt.create).not.toHaveBeenCalled();
   });
 
   it("prunes rows that have aged out of the window", async () => {
-    await recordFailedLogin("user@jcrb.org", null);
+    counts({ pair: 1 });
+
+    await reserveLoginAttempt("user@jcrb.org", IP);
 
     expect(mp.loginAttempt.deleteMany).toHaveBeenCalledWith({
       where: { createdAt: { lt: expect.any(Date) } },
     });
   });
 
-  it("swallows database errors so sign-in still returns a normal failure", async () => {
-    mp.loginAttempt.create.mockRejectedValue(new Error("connection lost"));
+  it("keys the counters on the normalized address", async () => {
+    counts({ pair: 0 });
 
-    await expect(
-      recordFailedLogin("user@jcrb.org", null)
-    ).resolves.toBeUndefined();
+    await reserveLoginAttempt("  User@JCRB.org ", IP);
+
+    expect(mp.loginAttempt.create).toHaveBeenCalledWith({
+      data: { email: "user@jcrb.org", ipAddress: IP },
+    });
+  });
+
+  it("falls back to counting by email alone when no IP is available", async () => {
+    counts({ email: 1 });
+
+    const result = await reserveLoginAttempt("user@jcrb.org", null);
+
+    expect(result.limited).toBe(false);
+    expect(mp.loginAttempt.create).toHaveBeenCalledWith({
+      data: { email: "user@jcrb.org", ipAddress: null },
+    });
+  });
+
+  it("fails open if the database errors, so a limiter fault cannot lock everyone out", async () => {
+    mp.loginAttempt.count.mockRejectedValue(new Error("connection lost"));
+
+    const result = await reserveLoginAttempt("user@jcrb.org", IP);
+
+    expect(result.limited).toBe(false);
+  });
+
+  it("never stores the attempted password", async () => {
+    counts({ pair: 0 });
+
+    await reserveLoginAttempt("user@jcrb.org", IP);
+
+    const written = mp.loginAttempt.create.mock.calls[0][0].data;
+    expect(Object.keys(written).sort()).toEqual(["email", "ipAddress"]);
   });
 });
 
 describe("clearLoginAttempts", () => {
-  it("clears the counter for the normalized email", async () => {
-    await clearLoginAttempts("User@JCRB.org");
+  it("clears only this email and IP, leaving evidence of attacks from elsewhere", async () => {
+    await clearLoginAttempts("User@JCRB.org", IP);
+
+    expect(mp.loginAttempt.deleteMany).toHaveBeenCalledWith({
+      where: { email: "user@jcrb.org", ipAddress: IP },
+    });
+  });
+
+  it("clears by email alone when no IP is known", async () => {
+    await clearLoginAttempts("user@jcrb.org", null);
 
     expect(mp.loginAttempt.deleteMany).toHaveBeenCalledWith({
       where: { email: "user@jcrb.org" },
@@ -170,7 +240,7 @@ describe("clearLoginAttempts", () => {
     mp.loginAttempt.deleteMany.mockRejectedValue(new Error("connection lost"));
 
     await expect(
-      clearLoginAttempts("user@jcrb.org")
+      clearLoginAttempts("user@jcrb.org", IP)
     ).resolves.toBeUndefined();
   });
 });
