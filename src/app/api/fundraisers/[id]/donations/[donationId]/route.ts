@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { recordDonationChange } from "@/lib/donation-audit";
+import { resolveDonatedAt } from "@/lib/donation-date";
 import { validateBody, updateDonationSeatsSchema, editDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
@@ -163,7 +164,12 @@ export async function PUT(
     if (data.donorName !== undefined) updateData.donorName = data.donorName || null;
     if (data.donorEmail !== undefined) updateData.donorEmail = data.donorEmail || null;
     if (data.paymentMethod !== undefined) updateData.paymentMethod = data.paymentMethod;
-    if (data.donatedAt !== undefined && data.donatedAt) updateData.donatedAt = new Date(data.donatedAt);
+    // The edit form can only send a date, so merge it with the time of day
+    // already on the record rather than flattening it to midnight.
+    if (data.donatedAt !== undefined && data.donatedAt) {
+      const resolved = resolveDonatedAt(data.donatedAt, existing.donatedAt);
+      if (resolved) updateData.donatedAt = resolved;
+    }
     if (data.isTaxDeductible !== undefined) updateData.isTaxDeductible = data.isTaxDeductible;
     if (data.taxDeductibleAmount !== undefined) updateData.taxDeductibleAmount = data.taxDeductibleAmount;
     if (data.tributeType !== undefined) updateData.tributeType = data.tributeType || null;
