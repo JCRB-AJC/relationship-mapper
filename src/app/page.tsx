@@ -131,7 +131,13 @@ function LandingPageContent() {
   return (
     <div className="min-h-screen">
       {/* Navigation */}
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100">
+      {/* Offset by the environment banner's height (zero when there is no
+          banner), because a fixed element ignores it in normal flow and would
+          otherwise cover it — see --env-banner-height in globals.css. */}
+      <nav
+        className="fixed left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100"
+        style={{ top: "var(--env-banner-height)" }}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <span className="text-xl font-bold text-indigo-600">Relationship Mapper</span>
           {status !== "loading" && (

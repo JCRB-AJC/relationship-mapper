@@ -6,6 +6,20 @@ body {
   @apply bg-gray-50 text-gray-900;
 }
 
+/*
+ * Height of the environment banner (EnvironmentBanner.tsx), or zero when there
+ * is none. The landing page's nav is `fixed`, so it ignores the banner in
+ * normal flow and would sit on top of it; it offsets itself by this instead.
+ * Must match the banner's h-10.
+ */
+:root {
+  --env-banner-height: 0px;
+}
+
+body[data-env-banner] {
+  --env-banner-height: 2.5rem;
+}
+
 /* Shown only when printing (hidden on screen) */
 .print-only {
   display: none;

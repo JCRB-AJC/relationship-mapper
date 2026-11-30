@@ -19,4 +19,11 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  // tsconfig sets "jsx": "preserve" because Next compiles JSX itself. esbuild
+  // then falls back to the classic transform under vitest and fails with
+  // "React is not defined", so component tests need the automatic runtime
+  // named explicitly here. Affects tests only; the Next build is untouched.
+  esbuild: {
+    jsx: "automatic",
+  },
 });
