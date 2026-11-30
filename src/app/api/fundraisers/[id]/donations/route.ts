@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireNonConnector } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { recordDonationChange } from "@/lib/donation-audit";
+import { resolveDonatedAt } from "@/lib/donation-date";
 import { validateBody, createDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { matchDonationToPledge } from "@/lib/pledge-matching";
@@ -99,7 +100,7 @@ export async function POST(
           // Staff picking a known person or org already answers the identity
           // question — only unlinked names need the approval queue
           approvalStatus: data.peopleId || data.partnerId ? "AUTO_APPROVED" : "PENDING",
-          donatedAt: data.donatedAt ? new Date(data.donatedAt) : new Date(),
+          donatedAt: resolveDonatedAt(data.donatedAt) ?? new Date(),
         },
       });
 

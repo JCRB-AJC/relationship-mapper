@@ -1371,7 +1371,7 @@ function DonationsTab({ fundraiser, solicitations, onRefresh }: { fundraiser: Fu
                       : <QBSyncBadge status={d.qbSyncStatus} />}
                   </td>
                   <td className="px-4 py-2 text-gray-500">
-                    {new Date(d.donatedAt).toLocaleDateString()}
+                    {new Date(d.donatedAt).toLocaleDateString(undefined, { timeZone: "UTC" })}
                   </td>
                   <td className="px-4 py-2">
                     <div className="space-y-1">
