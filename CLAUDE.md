@@ -71,6 +71,7 @@ branches and junk files from accumulating.
 | "Save" / "commit" | `claude-helpers/Save My Changes Locally.md` |
 | "Push" / "deploy" / "push to live" | `claude-helpers/Deploy Changes to Live Site.md` |
 | "Something broke" / deploy failed / push rejected | `claude-helpers/If Something Goes Wrong.md` |
+| "Staging" / "test site" / "somewhere staff can try things" | `claude-helpers/Staging Site for Staff Testing.md` |
 
 ## Environment Variables
 
@@ -232,6 +233,47 @@ time. Absence of a variable is not isolation; only an explicit one wins.
   change that; a dedicated staging deployment would.
 - The `dev` branch is a clone of production, so it holds real donor records.
   "Not production" is not "not sensitive".
+
+### Staging Site
+
+**https://relationship-mapper-staging-jcrb-ajc.vercel.app** — a public copy of
+the app for staff to test against, added 2026-11-30. Staff guide:
+`claude-helpers/Staging Site for Staff Testing.md`.
+
+It is a **second Vercel project** (`relationship-mapper-staging`, same team,
+same GitHub repo), not a custom environment. That shape was chosen because
+Vercel Authentication covers every environment except Production, so a
+`staging` custom environment would sit behind the same SSO wall that makes
+preview URLs useless for staff. A separate project's *production* deployments
+are public by default — no custom domain and no protection exception needed.
+
+How it is wired:
+
+- Deploys from `main`, so it runs exactly what is live. It is a safe sandbox,
+  not a preview of unreleased work.
+- **Preview deployments are disabled on that project**, so opening a PR does
+  not build twice. Do not re-enable them; `vercel.json` cannot express this,
+  because both projects read the same file.
+- Node is pinned to **24.x** to match production. (Note CI runs 22.x — the
+  repo tests on a different runtime than it ships on.)
+- Its own Neon branch, its own `NEXTAUTH_SECRET`, `AUTH_SECRET` and
+  `ENCRYPTION_KEY`. None copied from production: a staging session cookie is
+  worthless on the live site, and staging cannot decrypt production's secrets.
+- No Stripe, QuickBooks, Constant Contact or Zeffy credentials, so those read
+  as not connected.
+- `RESEND_API_KEY` is set to a deliberately invalid value rather than left
+  unset. `src/lib/resend.ts` constructs its client at import time and throws
+  without a key, which would break the build. An invalid key keeps the app up
+  and makes sending fail — which is what staging should do.
+- `VERCEL_ENV` is `production` in that project, so `scripts/vercel-build.sh`
+  applies migrations to the **staging** branch on every deploy. That is
+  correct and needs no special case.
+
+**After any "Reset from parent" on the staging branch, run
+`npm run db:scrub-staging`.** A reset re-copies production's real integration
+tokens into a database that is served from a public URL.
+`src/lib/staging-scrub-guard.test.ts` holds the guard that stops that script
+running anywhere but staging.
 
 ### Database Migrations
 
