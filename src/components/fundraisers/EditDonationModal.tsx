@@ -45,7 +45,7 @@ interface DonationEditBody {
   donorEmail?: string | null;
 }
 
-const PAYMENT_METHODS = ["cash", "check", "ach", "online", "pledge", "stripe", "other"];
+const PAYMENT_METHODS = ["cash", "check", "ach", "online", "pledge", "stripe", "zeffy", "other"];
 
 export default function EditDonationModal({
   donation,
