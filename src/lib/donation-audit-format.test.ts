@@ -1,10 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  ACTION_LABELS,
+  ACTION_STYLES,
   actionLabel,
   actorLabel,
   describeChanges,
   fieldLabel,
   formatFieldValue,
+  formatWhen,
 } from "./donation-audit-format";
 
 describe("fieldLabel", () => {
@@ -154,5 +157,28 @@ describe("actorLabel", () => {
     expect(
       actorLabel({ actorType: "ZEFFY_SYNC", actorName: null, actorEmail: null })
     ).toBe("zeffy sync");
+  });
+});
+
+describe("ACTION_STYLES", () => {
+  it("has a badge colour for every action the log can record", () => {
+    // A new action type with no colour falls back to grey, which reads as
+    // "nothing notable happened" next to a red Deleted badge.
+    const missing = Object.keys(ACTION_LABELS).filter(
+      (action) => !(action in ACTION_STYLES)
+    );
+
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("formatWhen", () => {
+  it("shows the date and the time, not just the date", () => {
+    // Several changes to one donation in a single day is the normal case on
+    // the per-donation history, so the date alone would not distinguish them.
+    const shown = formatWhen("2026-11-30T15:04:00.000Z");
+
+    expect(shown).toMatch(/\d/);
+    expect(shown.split(" ").length).toBeGreaterThan(1);
   });
 });

@@ -150,3 +150,28 @@ export function actorLabel(entry: {
   }
   return entry.actorName || entry.actorType.replace(/_/g, " ").toLowerCase();
 }
+
+/**
+ * Badge colours per action.
+ *
+ * Shared rather than defined per view: "Deleted" showing red in Settings and
+ * grey in the per-donation history would make two views of the same record
+ * look like two different records.
+ */
+export const ACTION_STYLES: Record<string, string> = {
+  CREATED: "bg-green-100 text-green-800",
+  UPDATED: "bg-blue-100 text-blue-800",
+  DELETED: "bg-red-100 text-red-800",
+  APPROVED: "bg-indigo-100 text-indigo-800",
+  REATTRIBUTED: "bg-amber-100 text-amber-800",
+  RESTORED: "bg-teal-100 text-teal-800",
+};
+
+/** When a change was made, in the reader's own time zone. */
+export function formatWhen(iso: string): string {
+  const when = new Date(iso);
+  return `${when.toLocaleDateString()} ${when.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  })}`;
+}

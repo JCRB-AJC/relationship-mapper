@@ -46,8 +46,17 @@ const EXPECTED: Record<string, string> = {
   "src/app/api/fundraisers/[id]/donations/[donationId]/sync-qb/route.ts#POST":
     "requireAdmin",
 
-  // The change history (issue #76). Restoring a donation is a write, so it
-  // sits with the other admin-only writes above.
+  // One donation's history, and which rows have any. Open to anyone who can
+  // read donations: someone looking at a donation can already see its donor
+  // and amount, so who changed them is nothing new. Both are read-only.
+  "src/app/api/fundraisers/[id]/donations/[donationId]/history/route.ts#GET":
+    "requireNonConnector",
+  "src/app/api/fundraisers/[id]/donations/history-counts/route.ts#GET":
+    "requireNonConnector",
+
+  // The office-wide history (issue #76) stays admin-only: a download of every
+  // donor and amount an office has touched is a different thing from the one
+  // record in front of you. Restoring is a write, so it belongs here too.
   "src/app/api/audit/donations/route.ts#GET": "requireAdmin",
   "src/app/api/audit/donations/export/route.ts#GET": "requireAdmin",
   "src/app/api/audit/donations/[id]/restore/route.ts#POST": "requireAdmin",

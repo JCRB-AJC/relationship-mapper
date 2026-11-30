@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatCurrency } from "@/lib/currency";
 import {
+  ACTION_STYLES,
   LINK_LABELS,
   actionLabel,
   actorLabel,
-  describeChanges,
-  fieldLabel,
-  formatFieldValue,
+  formatWhen,
 } from "@/lib/donation-audit-format";
+import DonationChangeList from "@/components/donations/DonationChangeList";
 
 /**
  * Donation change history, shown in Settings (issue #76).
@@ -48,23 +48,6 @@ const ACTIONS = [
   { value: "REATTRIBUTED", label: "Donor changed" },
   { value: "RESTORED", label: "Restored" },
 ];
-
-const ACTION_STYLES: Record<string, string> = {
-  CREATED: "bg-green-100 text-green-800",
-  UPDATED: "bg-blue-100 text-blue-800",
-  DELETED: "bg-red-100 text-red-800",
-  APPROVED: "bg-indigo-100 text-indigo-800",
-  REATTRIBUTED: "bg-amber-100 text-amber-800",
-  RESTORED: "bg-teal-100 text-teal-800",
-};
-
-function formatWhen(iso: string) {
-  const when = new Date(iso);
-  return `${when.toLocaleDateString()} ${when.toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  })}`;
-}
 
 export default function DonationAuditSection() {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
@@ -383,36 +366,10 @@ export default function DonationAuditSection() {
                           {restoringId === entry.id ? "Restoring…" : "Restore this donation"}
                         </button>
                       )}
-                      {(() => {
-                        const lines = describeChanges(
-                          entry.action,
-                          entry.changes
-                        );
-                        if (entry.changes && Object.keys(entry.changes).length > 0) {
-                          return (
-                            <ul className="space-y-0.5">
-                              {Object.entries(entry.changes).map(
-                                ([field, change]) => (
-                                  <li key={field}>
-                                    <span className="text-gray-500">
-                                      {fieldLabel(field)}:
-                                    </span>{" "}
-                                    <span className="line-through text-gray-400">
-                                      {formatFieldValue(field, change.from)}
-                                    </span>{" "}
-                                    → {formatFieldValue(field, change.to)}
-                                  </li>
-                                )
-                              )}
-                            </ul>
-                          );
-                        }
-                        return (
-                          <span className="text-gray-400">
-                            {lines[0] ?? "—"}
-                          </span>
-                        );
-                      })()}
+                      <DonationChangeList
+                        action={entry.action}
+                        changes={entry.changes}
+                      />
                     </td>
                   </tr>
                 ))}
