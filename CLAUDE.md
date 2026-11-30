@@ -75,9 +75,10 @@ branches and junk files from accumulating.
 ## Environment Variables
 
 - `.env.example` (tracked) — documents every required variable with placeholder values. Update this whenever the app starts reading a new `process.env.X`.
-- `.env` (gitignored) — local dev values. Real DB/auth credentials live here on each developer's machine.
-- `.env.local` (gitignored) — per-machine overrides; takes precedence over `.env`.
-- **Vercel** — production / preview / development environment variables live in the Vercel project settings. Use `vercel env pull` to sync them into a local `.env.development.local` for dev parity.
+- `.env` (gitignored) — local dev values, pointing at the **dev database branch**, not production (see Database Branches below).
+- `.env.local` (gitignored) — per-machine overrides; takes precedence over `.env` in Next.js but **not** in the Prisma CLI, so a database URL here is especially dangerous.
+- **Vercel** — production / preview / development environment variables live in the Vercel project settings.
+- ⚠️ `vercel env pull` writes **production** values, including the live `DATABASE_URL`. Pulling into a file the tools read points local development back at the live database. `npm run guard:db` catches that, and every command that writes to the database runs it first.
 
 When adding a new integration (Stripe, QuickBooks, etc.):
 1. Add the variable to `.env.example` with a placeholder and a short comment.
@@ -98,9 +99,10 @@ When adding a new integration (Stripe, QuickBooks, etc.):
 | `npm run db:migrate:new` | Create a migration after changing `schema.prisma` |
 | `npm run db:migrate:status` | Check whether the database has all migrations |
 | `npm run db:migrate:deploy` | Apply pending migrations (production does this automatically) |
-| `npm run db:push` | Push schema without a migration — **scratch databases only, never production** |
-| `npm run db:studio` | Open database browser |
-| `vercel env pull` | Sync Vercel env vars into local `.env.development.local` |
+| `npm run db:push` | Push schema without a migration — dev branch only, never production |
+| `npm run db:studio` | Open database browser (dev branch; use the Neon console for production) |
+| `npm run guard:db` | Check that every local env file points at the dev branch |
+| `vercel env pull` | Sync Vercel env vars into a local file — **writes production values, see the warning above** |
 
 ## Project Structure
 
@@ -157,6 +159,41 @@ All API routes follow this pattern:
 - All models use `@@map("snake_case")` for table names
 - All fields use `@map("snake_case")` for column names
 - Relations use `onDelete: Cascade` on join tables
+
+### Database Branches
+
+**Local development runs against the `dev` branch of the Neon database, never
+production** (issue #52, done 2026-11-30). The branch is a copy-on-write clone:
+instant to make, free until something changes, and completely separate from the
+live data.
+
+Reach it through Vercel → Storage → `relationship-mapper-db` → **Open in Neon**.
+There is no separate Neon login; Vercel hands you through. "Reset from parent"
+on the branch page refreshes dev data from production.
+
+Two things about this setup that are easy to get wrong:
+
+- Branches created automatically for a Vercel deployment are **deleted when
+  that deployment is deleted**. The `dev` branch was created manually with
+  auto-delete set to Never. Do not replace it with a deployment-linked one.
+- `vercel env pull` writes the **production** `DATABASE_URL` into a local file.
+  Whether it wins over `.env` depends on the tool, so the answer is simply not
+  to leave it anywhere local.
+
+`scripts/check-db-target.mjs` enforces this. Every command that writes to the
+database — `db:push`, `db:seed`, `db:migrate:deploy`, `db:studio`, `setup` —
+runs it first and refuses unless **every** local env file points at the host in
+`DEV_DB_HOST`. For the rare deliberate case:
+
+```
+ALLOW_NON_DEV_DB="yes-i-mean-production" npm run db:studio
+```
+
+**Preview deployments still share the production database.** Only local
+development is separated so far; splitting the Vercel env var that serves
+Production, Preview and Development together is a riskier change and has not
+been done. Until it is, `scripts/vercel-build.sh` must keep running migrations
+on production builds only.
 
 ### Database Migrations
 
