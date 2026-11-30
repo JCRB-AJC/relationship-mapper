@@ -24,7 +24,7 @@
 
 4. **Never push directly to `main`.** All changes go through a pull request from a feature branch. Branch protection is enabled and will reject direct pushes anyway. Follow the workflow in `claude-helpers/Deploy Changes to Live Site.md`.
 
-5. **Always run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` before opening a PR.** CI will run these too, but catching them locally is faster and cheaper.
+5. **Always run `npm run lint`, `npm run typecheck`, `npm test`, `npm run check:env`, and `npm run build` before opening a PR.** CI will run these too, but catching them locally is faster and cheaper. `check:env` is easy to forget because it is the only one of the five that CI runs but this list used to omit — it failed PR #112 for a `process.env` reference in a test file.
 
 6. **Do not change `git config user.email`.** Use whatever email is already configured.
 
