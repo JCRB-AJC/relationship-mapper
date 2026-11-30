@@ -3,10 +3,10 @@
 # Vercel build entrypoint. Referenced by vercel.json's buildCommand.
 #
 # Applies pending database migrations before building, but ONLY on production
-# builds. Preview and development deployments read the same DATABASE_URL as
-# production (see the Neon variables in the Vercel project settings), so
-# running migrations from a preview build would change the live database from
-# a branch that has not been merged.
+# builds. Previews now carry their own Preview-scoped DATABASE_URL pointing at
+# the Neon `dev` branch, but development deployments still read the production
+# one, and a migration belongs to a merged branch either way — running one
+# from an unmerged branch is how live donor data gets changed by accident.
 #
 # If `migrate deploy` fails, the build fails and nothing is deployed. That is
 # deliberate: shipping code whose tables do not exist is worse than not
@@ -21,8 +21,8 @@ if [ "${VERCEL_ENV:-}" = "production" ]; then
   npx prisma migrate deploy
 else
   echo "▲ VERCEL_ENV=${VERCEL_ENV:-unset} — skipping migrations"
-  echo "  (preview and development share the production database, so only"
-  echo "   production builds are allowed to migrate it)"
+  echo "  (previews use the Neon dev branch and development still uses the"
+  echo "   production database; only production builds may migrate)"
 fi
 
 npx prisma generate
