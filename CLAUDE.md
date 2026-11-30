@@ -198,7 +198,25 @@ without recording the change. The audit table has no foreign key to
 `Donation` on purpose — the entry written when a donation is deleted has to
 outlive the row it describes.
 
-Not yet done: soft-delete (`deletedAt`), the second half of issue #76.
+A deleted donation is restored from its audit entry, not soft-deleted. Issue
+#76 originally proposed a `deletedAt` column, written in June before the audit
+log existed — at the time there was nowhere else for a deleted donation's
+details to live. The entry now holds the full record, so
+`src/lib/donation-restore.ts` puts the row back with its original id, and
+`deletedAt` was dropped rather than deferred: it would have added a filter to
+every donation query to reach the same end, and a query that forgets the
+filter shows deleted donations as live. Do not reintroduce it without a
+reason the audit entry cannot cover.
+
+Each donation's own history is on the Donations tab behind a read-only
+History link, open to anyone who can read donations. The office-wide list and
+the CSV export stay admin-only in Settings.
+
+Editing, deleting, approving and QuickBooks-syncing a donation require an
+admin (`requireAdmin`); creating one and updating seats, CAL dates and the
+seating plan do not. `src/lib/donation-permissions.test.ts` holds that split
+as a table and fails CI if a guard changes or a new donation endpoint is
+added without being classified.
 
 ### Validation
 - Every API route that accepts a body uses Zod schemas from `src/lib/validations/`
