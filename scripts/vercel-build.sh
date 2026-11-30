@@ -14,11 +14,15 @@
 # login_attempt table came to exist only because someone ran `db push` by
 # hand — and why a rebuilt database would have silently turned brute-force
 # protection off.
+#
+# The migration itself runs through scripts/migrate-deploy.sh, which retries
+# only when the database could not be reached — see the comment there. A
+# migration that fails on its own SQL still fails the build immediately.
 set -euo pipefail
 
 if [ "${VERCEL_ENV:-}" = "production" ]; then
   echo "▲ Production build — applying database migrations"
-  npx prisma migrate deploy
+  bash "$(dirname "$0")/migrate-deploy.sh"
 else
   echo "▲ VERCEL_ENV=${VERCEL_ENV:-unset} — skipping migrations"
   echo "  (previews use the Neon dev branch and development still uses the"

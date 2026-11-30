@@ -7,9 +7,12 @@ import { join } from "node:path";
 const ROOTS = ["src", "prisma"];
 const EXAMPLE = ".env.example";
 
-// Vars provided by the runtime (Node, Vercel) — not expected in .env.example.
+// Vars provided by the runtime (Node, Vercel, the shell) — not expected in
+// .env.example. Listing one of these there would imply somebody should set it
+// in Vercel, which is the opposite of true.
 const RUNTIME_VARS = new Set([
   "NODE_ENV",
+  "PATH",
   "VERCEL",
   "VERCEL_ENV",
   "VERCEL_URL",
