@@ -38,6 +38,7 @@ const ACTIONS = [
   { value: "DELETED", label: "Deleted" },
   { value: "APPROVED", label: "Approved" },
   { value: "REATTRIBUTED", label: "Donor changed" },
+  { value: "RESTORED", label: "Restored" },
 ];
 
 const ACTION_STYLES: Record<string, string> = {
@@ -46,6 +47,7 @@ const ACTION_STYLES: Record<string, string> = {
   DELETED: "bg-red-100 text-red-800",
   APPROVED: "bg-indigo-100 text-indigo-800",
   REATTRIBUTED: "bg-amber-100 text-amber-800",
+  RESTORED: "bg-teal-100 text-teal-800",
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -54,6 +56,7 @@ const ACTION_LABELS: Record<string, string> = {
   DELETED: "Deleted",
   APPROVED: "Approved",
   REATTRIBUTED: "Donor changed",
+  RESTORED: "Restored",
 };
 
 /** Field names as staff would say them, not as the database spells them. */
@@ -88,6 +91,13 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 const MONEY_FIELDS = new Set(["amount", "taxDeductibleAmount"]);
+
+/** Optional links that may not survive a deletion, named as staff would. */
+const LINK_LABELS: Record<string, string> = {
+  peopleId: "the linked person",
+  partnerId: "the linked organization",
+  sponsorshipLevelId: "the sponsorship level",
+};
 
 function labelFor(field: string) {
   return FIELD_LABELS[field] ?? field;
@@ -128,6 +138,9 @@ export default function DonationAuditSection() {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
 
   const [action, setAction] = useState("");
   const [fundraiserId, setFundraiserId] = useState("");
@@ -190,6 +203,45 @@ export default function DonationAuditSection() {
   }, []);
 
   const filtersApplied = Boolean(action || fundraiserId || actor || from || to);
+
+  async function handleRestore(entry: AuditEntry) {
+    const label = entry.donorName ?? "this donation";
+    const amount = entry.amount != null ? ` (${formatCurrency(entry.amount)})` : "";
+    if (!window.confirm(`Restore ${label}${amount}? It will be added back to ${entry.fundraiserTitle ?? "its fundraiser"} and counted in the total again.`)) {
+      return;
+    }
+
+    setRestoringId(entry.id);
+    setNotice("");
+    setError("");
+    try {
+      const res = await fetch(`/api/audit/donations/${entry.id}/restore`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        // The API explains every refusal in plain language; show that rather
+        // than a generic failure.
+        setError(data.error ?? "Could not restore that donation.");
+        return;
+      }
+
+      const dropped = (data.droppedLinks ?? []) as string[];
+      setNotice(
+        dropped.length
+          ? `Restored, but could not reattach ${dropped
+              .map((d) => LINK_LABELS[d] ?? d)
+              .join(" or ")} because that record no longer exists.`
+          : "Donation restored, and the fundraiser total updated."
+      );
+      await load(0);
+    } catch {
+      setError("Could not restore that donation.");
+    } finally {
+      setRestoringId(null);
+    }
+  }
 
   function clearFilters() {
     setAction("");
@@ -283,6 +335,12 @@ export default function DonationAuditSection() {
         </p>
       )}
 
+      {notice && (
+        <p className="text-sm text-teal-700 mb-3" role="status">
+          {notice}
+        </p>
+      )}
+
       {!loading && entries.length === 0 ? (
         <p className="text-sm text-gray-500 py-6">
           {filtersApplied
@@ -344,6 +402,15 @@ export default function DonationAuditSection() {
                       )}
                     </td>
                     <td className="py-3 text-gray-700">
+                      {entry.action === "DELETED" && entry.donationDeleted && (
+                        <button
+                          onClick={() => handleRestore(entry)}
+                          disabled={restoringId === entry.id}
+                          className="mb-2 border border-teal-600 text-teal-700 px-3 py-1 rounded-md hover:bg-teal-50 text-xs disabled:opacity-50"
+                        >
+                          {restoringId === entry.id ? "Restoring…" : "Restore this donation"}
+                        </button>
+                      )}
                       {entry.changes ? (
                         <ul className="space-y-0.5">
                           {Object.entries(entry.changes).map(

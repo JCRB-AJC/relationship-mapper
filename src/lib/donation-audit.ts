@@ -20,7 +20,8 @@ export type AuditAction =
   | "UPDATED"
   | "DELETED"
   | "APPROVED"
-  | "REATTRIBUTED";
+  | "REATTRIBUTED"
+  | "RESTORED";
 
 export type ActorType = "USER" | "STRIPE_WEBHOOK" | "ZEFFY_SYNC" | "SYSTEM";
 
@@ -180,7 +181,7 @@ export async function recordDonationChange(
   const snapshot =
     action === "DELETED"
       ? toSnapshot(before ?? {})
-      : action === "CREATED"
+      : action === "CREATED" || action === "RESTORED"
         ? toSnapshot(after ?? {})
         : null;
 

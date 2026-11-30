@@ -24,6 +24,7 @@ const ACTIONS = new Set([
   "DELETED",
   "APPROVED",
   "REATTRIBUTED",
+  "RESTORED",
 ]);
 
 export async function GET(request: Request) {
