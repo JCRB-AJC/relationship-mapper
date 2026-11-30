@@ -189,39 +189,49 @@ runs it first and refuses unless **every** local env file points at the host in
 ALLOW_NON_DEV_DB="yes-i-mean-production" npm run db:studio
 ```
 
-**Preview deployments still use the production database. Treat a preview URL
-as live data.** This was attacked on 2026-11-30 and NOT solved; what follows
-is what was tried, so the next attempt starts further along.
+**Preview deployments read the `dev` branch, not production** (2026-11-30).
+It took two attempts, and both are recorded here because the one that failed
+looks like it should work.
 
-`DATABASE_URL` in Vercel was one entry covering Production, Preview and
-Development. It was removed from the **Preview** environment (Production
-untouched), on the theory that the Neon integration would then supply each
-preview its own branch — its settings page says preview branches are created
-automatically.
+**What works:** explicit **Preview-scoped** `DATABASE_URL` and `DIRECT_URL`
+in the Vercel project, pointing at the dev branch. A project environment
+variable takes precedence over whatever the Neon integration injects at
+deploy time.
 
-It did not work, and the preview still reaches production:
+**What does not work:** *removing* `DATABASE_URL` from the Preview
+environment and expecting the Neon integration to give each preview its own
+branch. Its settings page says preview branches are created automatically —
+none ever is, and Neon still holds exactly `main` and `dev`. The preview went
+on reaching production, because something outside the project environment
+variables (almost certainly the integration) supplies a connection at deploy
+time. Absence of a variable is not isolation; only an explicit one wins.
 
-- A preview deployment built and ran fine with no Preview `DATABASE_URL`, and
-  its pages query the database successfully. Something outside the project
-  environment variables supplies a connection — most likely the Neon native
-  integration injecting one at deploy time.
-- Neon still holds exactly two branches, `main` and `dev`. No preview branch
-  is ever created, despite the setting.
-- Proven by probe: a fundraiser created **only** in the `dev` branch returns
-  "Not Found" on the preview. Not dev, and only two branches exist, so the
-  preview is on `main`.
+**How to verify, and how not to:**
 
-Note that a passing Vercel check proves nothing here. The build runs
-`prisma generate` and `next build`, neither of which connects to a database;
-on a preview it also skips migrations. A preview with no database at all
-would still build green. Test at runtime, against a page that queries.
+- A passing Vercel check proves nothing. The build runs `prisma generate` and
+  `next build`, neither of which connects to a database, and previews skip
+  migrations. A preview with no database at all still builds green.
+- Test at **runtime**, with a record that exists in one branch only.
+  `GET /api/donate/<slug>` is public and returns either the fundraiser or a
+  404, which makes it a clean probe. `test2-local-db` was created in dev only
+  and 404s on production.
+- The donate *page* is useless as a probe: it renders client-side and returns
+  HTTP 200 for a slug that does not exist. Read the API, not the page.
+- `vercel env add` needs `--environment preview --yes`; the deprecated
+  positional form (`vercel env add NAME preview`) stops on an interactive
+  "Git branch?" prompt and adds nothing while still exiting 0.
 
-Also worth knowing: preview URLs sit behind Vercel SSO, so they are not a
-place to send staff for testing without Vercel accounts.
+**Still true, and not fixed by this:**
 
-`scripts/vercel-build.sh` therefore still runs migrations only when
-`VERCEL_ENV=production`, and that must not be relaxed — a migration from an
-unmerged branch would otherwise be applied to live donor data.
+- `scripts/vercel-build.sh` runs migrations only when
+  `VERCEL_ENV=production`. Keep it that way. Previews now point at dev, but
+  *development* deployments still carry the production `DATABASE_URL`, and a
+  migration from an unmerged branch has no business touching live donor data.
+- Preview URLs sit behind Vercel SSO, so they are still not a place to send
+  staff to test without Vercel accounts. Separating the database did not
+  change that; a dedicated staging deployment would.
+- The `dev` branch is a clone of production, so it holds real donor records.
+  "Not production" is not "not sensitive".
 
 ### Database Migrations
 
