@@ -165,7 +165,7 @@ export default function FundraiserDetailPage() {
     { key: "pledges", label: "Pledges", badge: pledges.length || undefined },
     ...(pledges.length ? [{ key: "report" as Tab, label: "Committee Report" }] : []),
     { key: "donations", label: "Donations" },
-    { key: "approvals", label: "Name Approval", badge: pendingDonations.length || undefined },
+    ...(isAdmin ? [{ key: "approvals" as Tab, label: "Name Approval", badge: pendingDonations.length || undefined }] : []),
     { key: "notices", label: "Notices", badge: totalNoticeCount || undefined },
     ...(isAdmin ? [{ key: "settings" as Tab, label: "Settings" }] : []),
   ];
@@ -212,7 +212,7 @@ export default function FundraiserDetailPage() {
       </div>
 
       {tab === "overview" && <OverviewTab fundraiser={fundraiser} pct={pct} onRefresh={load} />}
-      {tab === "donations" && <DonationsTab fundraiser={fundraiser} solicitations={solicitations} onRefresh={() => { load(); loadSolicitations(); }} />}
+      {tab === "donations" && <DonationsTab fundraiser={fundraiser} solicitations={solicitations} isAdmin={isAdmin} onRefresh={() => { load(); loadSolicitations(); }} />}
       {tab === "solicitations" && !fundraiser.event && (
         <SolicitationsTab
           fundraiserId={fundraiser.id}
@@ -234,7 +234,7 @@ export default function FundraiserDetailPage() {
         />
       )}
       {tab === "report" && <CommitteeReportTab fundraiserId={fundraiser.id} />}
-      {tab === "approvals" && <ApprovalsTab fundraiser={fundraiser} pending={pendingDonations} onRefresh={() => { load(); loadSolicitations(); }} />}
+      {tab === "approvals" && isAdmin && <ApprovalsTab fundraiser={fundraiser} pending={pendingDonations} onRefresh={() => { load(); loadSolicitations(); }} />}
       {tab === "notices" && (
         <NoticesTab
           fundraiserId={fundraiser.id}
@@ -560,7 +560,7 @@ const ATTENDANCE_PLAN_LABELS: Record<string, string> = {
   NOT_ATTENDING: "Not attending",
 };
 
-function DonationsTab({ fundraiser, solicitations, onRefresh }: { fundraiser: Fundraiser; solicitations: Pledge[]; onRefresh: () => void }) {
+function DonationsTab({ fundraiser, solicitations, isAdmin, onRefresh }: { fundraiser: Fundraiser; solicitations: Pledge[]; isAdmin: boolean; onRefresh: () => void }) {
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
@@ -1396,7 +1396,9 @@ function DonationsTab({ fundraiser, solicitations, onRefresh }: { fundraiser: Fu
                     </div>
                   </td>
                   <td className="px-4 py-2 text-right">
-                    <button onClick={() => setEditingDonation(d)} className="text-xs text-indigo-600 hover:underline">Edit</button>
+                    {isAdmin && (
+                      <button onClick={() => setEditingDonation(d)} className="text-xs text-indigo-600 hover:underline">Edit</button>
+                    )}
                   </td>
                 </tr>
               ))}

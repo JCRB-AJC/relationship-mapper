@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireNonConnector } from "@/lib/api-auth";
+import { requireAdmin } from "@/lib/api-auth";
 import { requireOfficeAccess } from "@/lib/office-scope";
 import { handleApiError, notFound, badRequest } from "@/lib/api-error";
 import { syncDonationsByDay, isQBConnected } from "@/lib/quickbooks";
@@ -9,11 +9,13 @@ import { syncDonationsByDay, isQBConnected } from "@/lib/quickbooks";
  * Syncs all donations for the same day as this donation.
  * QB receipts are batched daily to match Stripe payouts.
  */
+// Admin-only: this pushes the donation out to QuickBooks, where correcting a
+// mistake is no longer something this app can do.
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string; donationId: string }> }
 ) {
-  const authResult = await requireNonConnector();
+  const authResult = await requireAdmin();
   if (!authResult.success) return authResult.response;
 
   try {

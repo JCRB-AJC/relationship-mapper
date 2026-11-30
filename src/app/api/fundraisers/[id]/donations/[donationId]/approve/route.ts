@@ -1,17 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireNonConnector } from "@/lib/api-auth";
+import { requireAdmin } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { recordDonationChange } from "@/lib/donation-audit";
 import { validateBody, updateDonationApprovalSchema } from "@/lib/validations";
 import { handleApiError, notFound, badRequest } from "@/lib/api-error";
 import { matchDonationToPledge } from "@/lib/pledge-matching";
 
+// Admin-only: approving a pending donation can also create a Person record,
+// and it moves money from unconfirmed into the fundraiser's reported total.
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string; donationId: string }> }
 ) {
-  const authResult = await requireNonConnector();
+  const authResult = await requireAdmin();
   if (!authResult.success) return authResult.response;
 
   const validation = await validateBody(request, updateDonationApprovalSchema);

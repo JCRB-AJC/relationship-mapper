@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireNonConnector } from "@/lib/api-auth";
+import { requireNonConnector, requireAdmin } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { recordDonationChange } from "@/lib/donation-audit";
 import { resolveDonatedAt } from "@/lib/donation-date";
@@ -127,6 +127,9 @@ export async function PATCH(
   }
 }
 
+// Admin-only: changing a donation's money or donor rewrites the financial
+// record this app is becoming the system of record for. Staff can still log
+// new donations and keep seats and acknowledgment letters up to date.
 // Edit a donation's core fields. Adjusts the fundraiser's running total when
 // the amount changes, and when the sponsorship level changes it re-syncs the
 // seat counts and reconciles the linked event's placeholder seats to match.
@@ -134,7 +137,7 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string; donationId: string }> }
 ) {
-  const authResult = await requireNonConnector();
+  const authResult = await requireAdmin();
   if (!authResult.success) return authResult.response;
 
   const validation = await validateBody(request, editDonationSchema);
@@ -279,11 +282,13 @@ export async function PUT(
   }
 }
 
+// Admin-only, for the same reason as PUT above. The audit entry written here
+// is what makes the deletion recoverable, so it outlives the donation row.
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string; donationId: string }> }
 ) {
-  const authResult = await requireNonConnector();
+  const authResult = await requireAdmin();
   if (!authResult.success) return authResult.response;
 
   try {
