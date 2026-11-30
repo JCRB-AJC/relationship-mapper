@@ -2,6 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatCurrency } from "@/lib/currency";
+import {
+  LINK_LABELS,
+  actionLabel,
+  actorLabel,
+  describeChanges,
+  fieldLabel,
+  formatFieldValue,
+} from "@/lib/donation-audit-format";
 
 /**
  * Donation change history, shown in Settings (issue #76).
@@ -50,85 +58,12 @@ const ACTION_STYLES: Record<string, string> = {
   RESTORED: "bg-teal-100 text-teal-800",
 };
 
-const ACTION_LABELS: Record<string, string> = {
-  CREATED: "Created",
-  UPDATED: "Edited",
-  DELETED: "Deleted",
-  APPROVED: "Approved",
-  REATTRIBUTED: "Donor changed",
-  RESTORED: "Restored",
-};
-
-/** Field names as staff would say them, not as the database spells them. */
-const FIELD_LABELS: Record<string, string> = {
-  amount: "Amount",
-  donorName: "Donor name",
-  donorEmail: "Donor email",
-  peopleId: "Linked person",
-  partnerId: "Linked organization",
-  sponsorshipLevelId: "Sponsorship level",
-  sponsoredSeats: "Sponsored seats",
-  assumedSeats: "Assumed seats",
-  seatsUsed: "Seats used",
-  seatsReleased: "Seats released",
-  seatsChangeNote: "Seats note",
-  attendancePlan: "Attendance plan",
-  isAnonymous: "Anonymous",
-  paymentMethod: "Payment method",
-  isRecurring: "Recurring",
-  recurringInterval: "Recurring interval",
-  tributeType: "Tribute type",
-  tributeName: "Tribute name",
-  isTaxDeductible: "Tax deductible",
-  taxDeductibleAmount: "Tax deductible amount",
-  notes: "Notes",
-  approvalStatus: "Approval status",
-  qbSyncStatus: "QuickBooks sync",
-  qbReceiptId: "QuickBooks receipt",
-  calWrittenAt: "Acknowledgment written",
-  calSentAt: "Acknowledgment sent",
-  donatedAt: "Donation date",
-};
-
-const MONEY_FIELDS = new Set(["amount", "taxDeductibleAmount"]);
-
-/** Optional links that may not survive a deletion, named as staff would. */
-const LINK_LABELS: Record<string, string> = {
-  peopleId: "the linked person",
-  partnerId: "the linked organization",
-  sponsorshipLevelId: "the sponsorship level",
-};
-
-function labelFor(field: string) {
-  return FIELD_LABELS[field] ?? field;
-}
-
-function formatValue(field: string, value: unknown): string {
-  if (value === null || value === undefined || value === "") return "—";
-  if (MONEY_FIELDS.has(field) && typeof value === "number") {
-    return formatCurrency(value);
-  }
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
-    return new Date(value).toLocaleDateString();
-  }
-  const text = String(value);
-  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
-}
-
 function formatWhen(iso: string) {
   const when = new Date(iso);
   return `${when.toLocaleDateString()} ${when.toLocaleTimeString([], {
     hour: "numeric",
     minute: "2-digit",
   })}`;
-}
-
-function actorLabel(entry: AuditEntry) {
-  if (entry.actorType === "USER") {
-    return entry.actorName || entry.actorEmail || "Unknown user";
-  }
-  return entry.actorName || entry.actorType.replace(/_/g, " ").toLowerCase();
 }
 
 export default function DonationAuditSection() {
@@ -139,6 +74,7 @@ export default function DonationAuditSection() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const [exporting, setExporting] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
@@ -203,6 +139,33 @@ export default function DonationAuditSection() {
   }, []);
 
   const filtersApplied = Boolean(action || fundraiserId || actor || from || to);
+
+  async function handleExport() {
+    setExporting(true);
+    setError("");
+    try {
+      // Same query string the table was built from, so the file contains
+      // exactly the rows on screen.
+      const res = await fetch(`/api/audit/donations/export?${buildQuery(0)}`);
+      if (!res.ok) throw new Error("Export failed");
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `donation-history-${new Date()
+        .toISOString()
+        .slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError("Could not export the history. Try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function handleRestore(entry: AuditEntry) {
     const label = entry.donorName ?? "this donation";
@@ -327,6 +290,15 @@ export default function DonationAuditSection() {
             Clear filters
           </button>
         )}
+
+        <button
+          onClick={handleExport}
+          disabled={exporting || entries.length === 0}
+          className="ml-auto border border-gray-300 text-gray-700 px-3 py-2 rounded-md hover:bg-gray-50 text-sm disabled:opacity-50"
+          title="Downloads exactly the rows shown below, with the filters above applied"
+        >
+          {exporting ? "Preparing…" : "Export CSV"}
+        </button>
       </div>
 
       {error && (
@@ -376,7 +348,7 @@ export default function DonationAuditSection() {
                           "bg-gray-100 text-gray-700"
                         }`}
                       >
-                        {ACTION_LABELS[entry.action] ?? entry.action}
+                        {actionLabel(entry.action)}
                       </span>
                     </td>
                     <td className="py-3 pr-4">
@@ -411,31 +383,36 @@ export default function DonationAuditSection() {
                           {restoringId === entry.id ? "Restoring…" : "Restore this donation"}
                         </button>
                       )}
-                      {entry.changes ? (
-                        <ul className="space-y-0.5">
-                          {Object.entries(entry.changes).map(
-                            ([field, change]) => (
-                              <li key={field}>
-                                <span className="text-gray-500">
-                                  {labelFor(field)}:
-                                </span>{" "}
-                                <span className="line-through text-gray-400">
-                                  {formatValue(field, change.from)}
-                                </span>{" "}
-                                → {formatValue(field, change.to)}
-                              </li>
-                            )
-                          )}
-                        </ul>
-                      ) : (
-                        <span className="text-gray-400">
-                          {entry.action === "DELETED"
-                            ? "Full record kept in this entry"
-                            : entry.action === "CREATED"
-                              ? "Donation added"
-                              : "—"}
-                        </span>
-                      )}
+                      {(() => {
+                        const lines = describeChanges(
+                          entry.action,
+                          entry.changes
+                        );
+                        if (entry.changes && Object.keys(entry.changes).length > 0) {
+                          return (
+                            <ul className="space-y-0.5">
+                              {Object.entries(entry.changes).map(
+                                ([field, change]) => (
+                                  <li key={field}>
+                                    <span className="text-gray-500">
+                                      {fieldLabel(field)}:
+                                    </span>{" "}
+                                    <span className="line-through text-gray-400">
+                                      {formatFieldValue(field, change.from)}
+                                    </span>{" "}
+                                    → {formatFieldValue(field, change.to)}
+                                  </li>
+                                )
+                              )}
+                            </ul>
+                          );
+                        }
+                        return (
+                          <span className="text-gray-400">
+                            {lines[0] ?? "—"}
+                          </span>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}
