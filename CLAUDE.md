@@ -189,11 +189,39 @@ runs it first and refuses unless **every** local env file points at the host in
 ALLOW_NON_DEV_DB="yes-i-mean-production" npm run db:studio
 ```
 
-**Preview deployments still share the production database.** Only local
-development is separated so far; splitting the Vercel env var that serves
-Production, Preview and Development together is a riskier change and has not
-been done. Until it is, `scripts/vercel-build.sh` must keep running migrations
-on production builds only.
+**Preview deployments still use the production database. Treat a preview URL
+as live data.** This was attacked on 2026-11-30 and NOT solved; what follows
+is what was tried, so the next attempt starts further along.
+
+`DATABASE_URL` in Vercel was one entry covering Production, Preview and
+Development. It was removed from the **Preview** environment (Production
+untouched), on the theory that the Neon integration would then supply each
+preview its own branch — its settings page says preview branches are created
+automatically.
+
+It did not work, and the preview still reaches production:
+
+- A preview deployment built and ran fine with no Preview `DATABASE_URL`, and
+  its pages query the database successfully. Something outside the project
+  environment variables supplies a connection — most likely the Neon native
+  integration injecting one at deploy time.
+- Neon still holds exactly two branches, `main` and `dev`. No preview branch
+  is ever created, despite the setting.
+- Proven by probe: a fundraiser created **only** in the `dev` branch returns
+  "Not Found" on the preview. Not dev, and only two branches exist, so the
+  preview is on `main`.
+
+Note that a passing Vercel check proves nothing here. The build runs
+`prisma generate` and `next build`, neither of which connects to a database;
+on a preview it also skips migrations. A preview with no database at all
+would still build green. Test at runtime, against a page that queries.
+
+Also worth knowing: preview URLs sit behind Vercel SSO, so they are not a
+place to send staff for testing without Vercel accounts.
+
+`scripts/vercel-build.sh` therefore still runs migrations only when
+`VERCEL_ENV=production`, and that must not be relaxed — a migration from an
+unmerged branch would otherwise be applied to live donor data.
 
 ### Database Migrations
 
