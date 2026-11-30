@@ -1,0 +1,131 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+/**
+ * Tests the guard in scripts/scrub-staging-tokens.mjs.
+ *
+ * That script deletes every row from integration_token. Pointed at the wrong
+ * database it would disconnect production's live integrations. So the only
+ * behaviour worth testing is the refusal: given anything it cannot positively
+ * identify as the staging branch, it must stop before connecting.
+ *
+ * Run as a subprocess against fixture env files. Every case here fails the
+ * guard, so none of them ever opens a database connection — which is also why
+ * the success path is not tested here: it needs a real staging database, and
+ * a mocked one would prove nothing about the guard.
+ */
+
+const SCRIPT = path.join(process.cwd(), "scripts", "scrub-staging-tokens.mjs");
+
+const STAGING_HOST = "ep-staging-00000000.c-4.us-east-1.aws.neon.tech";
+const PROD_HOST = "ep-live-11111111.c-4.us-east-1.aws.neon.tech";
+const DEV_HOST = "ep-dev-22222222.c-4.us-east-1.aws.neon.tech";
+
+const urlFor = (host: string) => `postgresql://u:p@${host}/neondb?sslmode=require`;
+
+let dir: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "staging-scrub-"));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function write(file: string, contents: string) {
+  writeFileSync(path.join(dir, file), contents);
+}
+
+function run(): { code: number; output: string } {
+  const result = spawnSync("node", [SCRIPT], {
+    cwd: dir,
+    encoding: "utf8",
+    // Strip inherited values so the fixture files are the only source.
+    env: {
+      ...process.env,
+      STAGING_DATABASE_URL: "",
+      STAGING_DB_HOST: "",
+    },
+  });
+
+  return {
+    code: result.status ?? -1,
+    output: (result.stdout ?? "") + (result.stderr ?? ""),
+  };
+}
+
+describe("scrub-staging-tokens guard", () => {
+  it("refuses when STAGING_DATABASE_URL is missing", () => {
+    write(".env", `STAGING_DB_HOST="${STAGING_HOST}"\n`);
+
+    const { code, output } = run();
+
+    expect(code).not.toBe(0);
+    expect(output).toContain("STAGING_DATABASE_URL is not set");
+  });
+
+  it("refuses when STAGING_DB_HOST is missing, rather than trusting the URL", () => {
+    // Without an expected host there is nothing to compare against. Running
+    // anyway would delete from whatever the URL happened to name.
+    write(".env", `STAGING_DATABASE_URL="${urlFor(STAGING_HOST)}"\n`);
+
+    const { code, output } = run();
+
+    expect(code).not.toBe(0);
+    expect(output).toContain("STAGING_DB_HOST is not set");
+  });
+
+  it("refuses the production database", () => {
+    write(
+      ".env",
+      `STAGING_DB_HOST="${STAGING_HOST}"\nSTAGING_DATABASE_URL="${urlFor(PROD_HOST)}"\n`
+    );
+
+    const { code, output } = run();
+
+    expect(code).not.toBe(0);
+    expect(output).toContain("does not point at the staging branch");
+    expect(output).toContain("ep-live-11111111");
+  });
+
+  it("refuses the dev branch", () => {
+    write(
+      ".env",
+      `STAGING_DB_HOST="${STAGING_HOST}"\nSTAGING_DATABASE_URL="${urlFor(DEV_HOST)}"\n`
+    );
+
+    const { code, output } = run();
+
+    expect(code).not.toBe(0);
+    expect(output).toContain("does not point at the staging branch");
+  });
+
+  it("refuses a malformed URL instead of treating it as a mismatch", () => {
+    write(
+      ".env",
+      `STAGING_DB_HOST="${STAGING_HOST}"\nSTAGING_DATABASE_URL="not-a-url"\n`
+    );
+
+    const { code, output } = run();
+
+    expect(code).not.toBe(0);
+    expect(output).toContain("not a valid URL");
+  });
+
+  it("treats the pooled and direct hosts as the same endpoint", () => {
+    // Neon gives a pooled host (…-pooler.…) and a direct one. They are the
+    // same branch, so a pooled URL against a direct STAGING_DB_HOST must not
+    // be read as pointing somewhere else. This case gets PAST the guard, so
+    // it then fails on the connection rather than on identification.
+    const pooled = urlFor(STAGING_HOST.replace(/^([^.]*)\./, "$1-pooler."));
+    write(".env", `STAGING_DB_HOST="${STAGING_HOST}"\nSTAGING_DATABASE_URL="${pooled}"\n`);
+
+    const { output } = run();
+
+    expect(output).not.toContain("does not point at the staging branch");
+  });
+});
