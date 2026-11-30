@@ -77,6 +77,24 @@ describe("diffDonation", () => {
     expect(changes).toBeNull();
   });
 
+  it("does not invent changes when the before record is only a partial row", () => {
+    // What actually happened: a caller selected a handful of columns for
+    // `before` and passed the full row as `after`. Every unselected field was
+    // reported as "null -> value", so a refund looked like it had set the
+    // donor's email and linked a person. The Stripe refund path did this.
+    const partialBefore = { id: "d1", amount: 25000, notes: null };
+    const fullAfter = { ...BASE, amount: 20000, notes: "Refunded $50.00" };
+
+    const changes = diffDonation(partialBefore, fullAfter);
+
+    expect(changes).toEqual({
+      amount: { from: 25000, to: 20000 },
+      notes: { from: null, to: "Refunded $50.00" },
+    });
+    expect(changes).not.toHaveProperty("donorName");
+    expect(changes).not.toHaveProperty("peopleId");
+  });
+
   it("records a donor being re-attributed to a different person", () => {
     const changes = diffDonation(BASE, { ...BASE, peopleId: "p2" });
 

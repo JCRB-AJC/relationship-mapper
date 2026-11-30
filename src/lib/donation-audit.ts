@@ -85,8 +85,11 @@ export function diffDonation(
     const from = normalize(before[field]);
     const to = normalize(after[field]);
 
-    // after may be a partial update; a field it does not mention is unchanged.
-    if (!(field in after)) continue;
+    // A field must appear in both sides to be compared. `after` may be a
+    // partial update, and `before` may be a partially-selected row — in
+    // either case the missing side says nothing about what changed, and
+    // guessing invented entries like "donorEmail: null -> ..." on a refund.
+    if (!(field in after) || !(field in before)) continue;
 
     if (JSON.stringify(from) !== JSON.stringify(to)) {
       changes[field] = { from, to };
