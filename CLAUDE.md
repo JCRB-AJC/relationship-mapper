@@ -44,7 +44,13 @@
 - **Hosting:** Vercel team `jcrb-ajc`, project `relationship-mapper` (auto-deploys from `main` branch; every PR gets a preview URL). Production: `https://jcrb-relationship-mapper.vercel.app`
 - **Database hosting:** Neon, installed as a Vercel marketplace integration on the `jcrb-ajc` team (resource `relationship-mapper-db`)
 - **Repository:** Public on GitHub at `JCRB-AJC/relationship-mapper` (moved from `ethan-kaseff/relationship-mapper` in September 2026 — see `MIGRATION-LOG-2026-09.md`)
-- **Node:** 22.x (see `.github/workflows/ci.yml`)
+- **Node:** 24.x. `.nvmrc` is the single source of truth — CI reads it via
+  `node-version-file`, `engines.node` in `package.json` states the same major
+  (Vercel honours it), and both Vercel projects are set to 24.x. Change
+  `.nvmrc` and `engines` together; `src/lib/node-version-consistency.test.ts`
+  fails CI if any of them drift, or if a workflow pins a version by hand.
+  They did drift once: CI ran 22.x while production ran 24.x, so the suite was
+  proving the code worked on a runtime nobody was served by.
 
 ## Git & Deployment Flow
 
@@ -254,8 +260,7 @@ How it is wired:
 - **Preview deployments are disabled on that project**, so opening a PR does
   not build twice. Do not re-enable them; `vercel.json` cannot express this,
   because both projects read the same file.
-- Node is pinned to **24.x** to match production. (Note CI runs 22.x — the
-  repo tests on a different runtime than it ships on.)
+- Node is pinned to **24.x** to match production and `.nvmrc`.
 - Its own Neon branch, its own `NEXTAUTH_SECRET`, `AUTH_SECRET` and
   `ENCRYPTION_KEY`. None copied from production: a staging session cookie is
   worthless on the live site, and staging cannot decrypt production's secrets.
