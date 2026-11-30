@@ -11,6 +11,7 @@ import FundraiserNoticeManager, { type DonationForEval } from "@/components/fund
 import PledgesTab, { type Pledge } from "@/components/fundraisers/PledgesTab";
 import CommitteeReportTab from "@/components/fundraisers/CommitteeReportTab";
 import EditDonationModal from "@/components/fundraisers/EditDonationModal";
+import DonationHistoryModal from "@/components/fundraisers/DonationHistoryModal";
 import SeatReducePicker from "@/components/fundraisers/SeatReducePicker";
 
 interface Person {
@@ -565,6 +566,11 @@ function DonationsTab({ fundraiser, solicitations, isAdmin, onRefresh }: { fundr
   const [submitting, setSubmitting] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [editingDonation, setEditingDonation] = useState<Donation | null>(null);
+  const [historyDonation, setHistoryDonation] = useState<Donation | null>(null);
+  // How many recorded changes each donation has, so the History link appears
+  // only on rows that have something to show. Donations entered before the
+  // audit log shipped have none, and the history cannot be backfilled.
+  const [historyCounts, setHistoryCounts] = useState<Record<string, number>>({});
   const [partners, setPartners] = useState<PartnerOption[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [selectedPerson, setSelectedPerson] = useState<Person | null>(null);
@@ -572,6 +578,22 @@ function DonationsTab({ fundraiser, solicitations, isAdmin, onRefresh }: { fundr
   const [showPersonDropdown, setShowPersonDropdown] = useState(false);
   const [manualDonorName, setManualDonorName] = useState(false);
   const [highlightedPersonIndex, setHighlightedPersonIndex] = useState(-1);
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/fundraisers/${fundraiser.id}/donations/history-counts`)
+      .then((res) => (res.ok ? res.json() : { counts: {} }))
+      .then((data) => {
+        if (active) setHistoryCounts(data.counts ?? {});
+      })
+      .catch(() => {
+        // A missing History link is a smaller problem than a broken table.
+        if (active) setHistoryCounts({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [fundraiser]);
+
   const [form, setForm] = useState({ partnerId: "", donorName: "", donorEmail: "", amountDollars: "", paymentMethod: "cash" as string, notes: "", taxDeductibleDollars: "", sponsorshipLevelId: "", group: "" });
   const [updatingSeatsId, setUpdatingSeatsId] = useState<string | null>(null);
   const [seatsSavedId, setSeatsSavedId] = useState<string | null>(null);
@@ -1399,6 +1421,15 @@ function DonationsTab({ fundraiser, solicitations, isAdmin, onRefresh }: { fundr
                     {isAdmin && (
                       <button onClick={() => setEditingDonation(d)} className="text-xs text-indigo-600 hover:underline">Edit</button>
                     )}
+                    {(historyCounts[d.id] ?? 0) > 0 && (
+                      <button
+                        onClick={() => setHistoryDonation(d)}
+                        className={`text-xs text-gray-600 hover:underline ${isAdmin ? "ml-3" : ""}`}
+                        title={`${historyCounts[d.id]} recorded change${historyCounts[d.id] === 1 ? "" : "s"}`}
+                      >
+                        History
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -1415,6 +1446,14 @@ function DonationsTab({ fundraiser, solicitations, isAdmin, onRefresh }: { fundr
           eventId={fundraiser.event?.id ?? null}
           onClose={() => setEditingDonation(null)}
           onSaved={onRefresh}
+        />
+      )}
+      {historyDonation && (
+        <DonationHistoryModal
+          fundraiserId={fundraiser.id}
+          donationId={historyDonation.id}
+          donorName={donorRowName(historyDonation)}
+          onClose={() => setHistoryDonation(null)}
         />
       )}
       {seatReducePending && (
