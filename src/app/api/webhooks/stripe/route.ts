@@ -255,15 +255,9 @@ async function handleRefund(charge: any) {
 
   const donation = await prisma.donation.findUnique({
     where: { stripePaymentId: paymentId },
-    select: {
-      id: true,
-      fundraiserId: true,
-      amount: true,
-      notes: true,
-      qbSyncStatus: true,
-      paymentMethod: true,
-      fundraiser: { select: { officeId: true } },
-    },
+    // The whole row, not a subset: this is the `before` side of an audit
+    // entry, and a partial record would narrow what the history can show.
+    include: { fundraiser: { select: { officeId: true } } },
   });
   if (!donation) return;
 
