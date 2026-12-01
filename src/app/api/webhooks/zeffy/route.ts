@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isValidZeffyWebhookToken, processZeffyWebhookPayment } from "@/lib/zeffy";
+import { liveIntegrationsAllowed } from "@/lib/integration-credentials";
 
 export async function POST(request: Request) {
   try {
@@ -22,6 +23,12 @@ export async function POST(request: Request) {
     const payment = body.data || body.payment;
     if (!payment?.id) {
       return NextResponse.json({ error: "Missing payment data" }, { status: 400 });
+    }
+
+    // A copy of the app has no business acting on a live Zeffy webhook: the
+    // cloned rows would make it record real donations against test data.
+    if (!liveIntegrationsAllowed("Zeffy")) {
+      return NextResponse.json({ received: true, ignored: true });
     }
 
     // Look up the office that has a Zeffy integration connected.

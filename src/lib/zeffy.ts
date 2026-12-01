@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret } from "@/lib/encryption";
+import { liveIntegrationsAllowed } from "@/lib/integration-credentials";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
 import { recordDonationChange } from "@/lib/donation-audit";
 
@@ -50,6 +51,10 @@ export async function storeZeffyApiKey(
  * Check if Zeffy is connected for an office.
  */
 export async function isZeffyConnected(officeId: string): Promise<boolean> {
+  // A copy of the app reports not connected even when the cloned row is there,
+  // so the UI matches what getZeffyApiKey will actually do.
+  if (!liveIntegrationsAllowed("Zeffy")) return false;
+
   const token = await prisma.integrationToken.findUnique({
     where: {
       officeId_provider: { officeId, provider: "zeffy" },
@@ -71,6 +76,10 @@ export async function disconnectZeffy(officeId: string): Promise<void> {
  * Get the stored Zeffy API key for an office.
  */
 export async function getZeffyApiKey(officeId: string): Promise<string> {
+  if (!liveIntegrationsAllowed("Zeffy")) {
+    throw new Error("Zeffy not connected");
+  }
+
   const token = await prisma.integrationToken.findUnique({
     where: {
       officeId_provider: { officeId, provider: "zeffy" },

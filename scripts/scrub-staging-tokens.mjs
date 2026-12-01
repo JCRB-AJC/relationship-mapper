@@ -9,8 +9,14 @@
 // but "cannot decrypt" is a second line of defence. Deleting the rows makes
 // the integrations read as simply not connected, which the app handles.
 //
-// RUN THIS AFTER EVERY "Reset from parent" on the staging branch. A reset
-// copies production again, tokens included.
+// This also runs automatically on every staging deploy, from
+// scripts/vercel-build.sh, so a forgotten reset is cleaned up by the next
+// merge rather than lingering. Still run it by hand straight after a reset —
+// the deploy hook shortens the window, it does not remove it.
+//
+// Belt and braces either way: src/lib/integration-credentials.ts stops a copy
+// of the app from USING a stored credential at all, so even an un-scrubbed
+// staging database cannot reach the real Zeffy or QuickBooks account.
 //
 // Usage: npm run db:scrub-staging
 //
@@ -19,6 +25,12 @@
 // STAGING_DB_HOST — a negative check alone is not enough for a command that
 // deletes rows, so an unrecognised host stops it rather than being allowed
 // through by default.
+//
+// Inside a Vercel build (VERCEL=1) there are no env files, so the project's
+// own DATABASE_URL stands in for STAGING_DATABASE_URL. STAGING_DB_HOST is
+// still required and still has to match, which is what keeps this from ever
+// running against the live project: only the staging project has that
+// variable set, and only to the staging branch's host.
 
 import { readFileSync, existsSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
@@ -74,12 +86,33 @@ function fail(...lines) {
   process.exit(1);
 }
 
-const url = lookup("STAGING_DATABASE_URL");
+// In a Vercel build the project's own connection IS the staging branch, and
+// there are no env files to read. Deliberately narrow: outside a Vercel build
+// DATABASE_URL is never consulted, so running this on a laptop can only ever
+// hit the database STAGING_DATABASE_URL names.
+//
+// Worth knowing when reading the lookups below: importing @prisma/client above
+// loads the repo's .env into process.env as a side effect, wherever this runs
+// from. So `lookup` sees the repo's .env even with a different cwd, and the
+// env-file loop is a fallback rather than the main path. Harmless — on Vercel
+// the repo has no .env (it is gitignored) and dotenv never overwrites a value
+// the platform already set — but it does mean a test that wants to hide
+// STAGING_DATABASE_URL has to set it to "" rather than just unset it.
+const inVercelBuild = process.env.VERCEL === "1";
+
+const urlSource = lookup("STAGING_DATABASE_URL")
+  ? "STAGING_DATABASE_URL"
+  : "DATABASE_URL";
+
+const url =
+  lookup("STAGING_DATABASE_URL") ?? (inVercelBuild ? lookup("DATABASE_URL") : null);
 const expectedHost = lookup("STAGING_DB_HOST");
 
 if (!url) {
   fail(
-    "STAGING_DATABASE_URL is not set in any local env file.",
+    inVercelBuild
+      ? "Neither STAGING_DATABASE_URL nor DATABASE_URL is set in this build."
+      : "STAGING_DATABASE_URL is not set in any local env file.",
     "",
     "Copy the staging branch's connection string from the Neon console",
     "(Vercel -> Storage -> relationship-mapper-db -> Open in Neon -> staging",
@@ -92,25 +125,37 @@ if (!url) {
 
 if (!expectedHost) {
   fail(
-    "STAGING_DB_HOST is not set in any local env file.",
+    inVercelBuild
+      ? "STAGING_DB_HOST is not set on this Vercel project."
+      : "STAGING_DB_HOST is not set in any local env file.",
     "",
     "It names the host this script is allowed to delete from. Without it",
-    "there is nothing to check STAGING_DATABASE_URL against, so this script",
-    "refuses to run rather than guess."
+    "there is nothing to check the connection against, so this script",
+    "refuses to run rather than guess.",
+    ...(inVercelBuild
+      ? [
+          "",
+          "Set it to the staging branch's host on the staging project only:",
+          "  vercel env add STAGING_DB_HOST --environment production --yes",
+        ]
+      : [])
   );
 }
 
 const actualHost = hostOf(url);
 if (!actualHost) {
-  fail(`STAGING_DATABASE_URL is not a valid URL: ${url.slice(0, 30)}...`);
+  fail(`${urlSource} is not a valid URL: ${url.slice(0, 30)}...`);
 }
 
 if (endpointOf(actualHost) !== endpointOf(expectedHost)) {
+  // Named by source, because in a staging build the value came from
+  // DATABASE_URL and saying STAGING_DATABASE_URL would send whoever is
+  // reading the build log looking for a variable that is not set.
   fail(
-    "Refusing to run: STAGING_DATABASE_URL does not point at the staging branch.",
+    `Refusing to run: ${urlSource} does not point at the staging branch.`,
     "",
     `  STAGING_DB_HOST expects: ${endpointOf(expectedHost)}`,
-    `  STAGING_DATABASE_URL is: ${endpointOf(actualHost)}`,
+    `  ${urlSource} is: ${endpointOf(actualHost)}`,
     "",
     "This script deletes rows. It will not do that to a database it cannot",
     "positively identify as staging."

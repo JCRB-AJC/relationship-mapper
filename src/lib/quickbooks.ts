@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret, assertEncryptionKeyUsable } from "@/lib/encryption";
+import { liveIntegrationsAllowed } from "@/lib/integration-credentials";
 
 const QB_BASE_URL = process.env.QB_ENVIRONMENT === "production"
   ? "https://quickbooks.api.intuit.com"
@@ -52,6 +53,10 @@ export async function exchangeQBCode(code: string): Promise<{
 }
 
 export async function refreshQBToken(officeId: string): Promise<string> {
+  if (!liveIntegrationsAllowed("QuickBooks")) {
+    throw new Error("QuickBooks not connected");
+  }
+
   const token = await prisma.integrationToken.findUnique({
     where: {
       officeId_provider: { officeId, provider: "quickbooks" },
@@ -108,6 +113,12 @@ export async function refreshQBToken(officeId: string): Promise<string> {
 }
 
 export async function getQBRealmId(officeId: string): Promise<string> {
+  // The realm id names the real QuickBooks company. Withheld here for the same
+  // reason as the tokens: it is production's, not this copy's.
+  if (!liveIntegrationsAllowed("QuickBooks")) {
+    throw new Error("QuickBooks not connected");
+  }
+
   const token = await prisma.integrationToken.findUnique({
     where: {
       officeId_provider: { officeId, provider: "quickbooks" },

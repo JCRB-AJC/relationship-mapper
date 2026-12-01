@@ -48,17 +48,28 @@ production:
 2. Choose the **`staging`** branch
 3. **Reset from parent**
 
-**Then run the scrub, every single time:**
+**Then run the scrub:**
 
 ```
 npm run db:scrub-staging
 ```
 
 A reset copies production again — including the real Zeffy and Claude
-credentials. Until that command runs, staging holds working keys to live
-services on a public web address. The command needs `STAGING_DATABASE_URL` and
-`STAGING_DB_HOST` in `.env` (see `.env.example`), and it refuses to run against
-any database it cannot positively identify as staging.
+credentials. The command needs `STAGING_DATABASE_URL` and `STAGING_DB_HOST` in
+`.env` (see `.env.example`), and it refuses to run against any database it
+cannot positively identify as staging.
+
+**If you forget, nothing breaks.** Two things cover you now:
+
+- The staging site **cannot use** those credentials even while they sit in its
+  database. Integrations show as "not connected" there no matter what, so
+  staging can never reach the real Zeffy, QuickBooks or Stripe account.
+- The scrub also runs **automatically on every staging deploy**, so the rows
+  are cleared the next time anything merges to `main`.
+
+Running it by hand is still the tidiest thing to do — it removes the rows
+straight away rather than at the next deploy — but it is no longer the only
+thing standing between a reset and a problem.
 
 ## Things worth knowing
 
