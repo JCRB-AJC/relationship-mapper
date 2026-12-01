@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { handleApiError, notFound, badRequest } from "@/lib/api-error";
+import { liveIntegrationsAllowed } from "@/lib/integration-credentials";
 import {
   createCheckoutSession,
   createSubscriptionCheckoutSession,
@@ -95,16 +96,20 @@ export async function POST(
       if (!level) return badRequest("Invalid sponsorship level");
     }
 
-    // Check for connected Stripe account
-    const integration = await prisma.integrationToken.findUnique({
-      where: {
-        officeId_provider: {
-          officeId: fundraiser.officeId,
-          provider: "stripe",
-        },
-      },
-      select: { providerAccountId: true },
-    });
+    // Check for connected Stripe account. On a copy of the app the cloned row
+    // names the real connected account, which would route a test donation to
+    // the live Stripe account, so it is ignored here.
+    const integration = liveIntegrationsAllowed("Stripe")
+      ? await prisma.integrationToken.findUnique({
+          where: {
+            officeId_provider: {
+              officeId: fundraiser.officeId,
+              provider: "stripe",
+            },
+          },
+          select: { providerAccountId: true },
+        })
+      : null;
 
     const connectedAccountId = integration?.providerAccountId || undefined;
 

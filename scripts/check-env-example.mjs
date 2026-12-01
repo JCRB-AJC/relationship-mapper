@@ -20,6 +20,12 @@ const RUNTIME_VARS = new Set([
   "VERCEL_GIT_COMMIT_SHA",
   "VERCEL_GIT_COMMIT_REF",
   "VERCEL_OIDC_TOKEN",
+  // Set by vitest while the suite runs.
+  "VITEST",
+  // A deliberate local escape hatch (see src/lib/integration-credentials.ts).
+  // It belongs here rather than in .env.example for the reason above: it must
+  // never be set on a Vercel project, least of all staging.
+  "ALLOW_LIVE_INTEGRATIONS",
 ]);
 
 const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "dist", "build"]);

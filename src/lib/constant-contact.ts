@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret, assertEncryptionKeyUsable } from "@/lib/encryption";
+import { liveIntegrationsAllowed } from "@/lib/integration-credentials";
 
 const CC_AUTH_BASE = "https://authz.constantcontact.com/oauth2/default/v1";
 const CC_TOKEN_URL = `${CC_AUTH_BASE}/token`;
@@ -105,6 +106,10 @@ export async function disconnect(officeId: string): Promise<void> {
  * Get a valid access token, refreshing if expired.
  */
 async function getAccessToken(officeId: string): Promise<string> {
+  if (!liveIntegrationsAllowed("Constant Contact")) {
+    throw new Error("Constant Contact not connected");
+  }
+
   const token = await prisma.integrationToken.findUnique({
     where: {
       officeId_provider: { officeId, provider: "constant_contact" },

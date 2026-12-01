@@ -274,9 +274,56 @@ How it is wired:
   applies migrations to the **staging** branch on every deploy. That is
   correct and needs no special case.
 
-**After any "Reset from parent" on the staging branch, run
-`npm run db:scrub-staging`.** A reset re-copies production's real integration
-tokens into a database that is served from a public URL.
+### Integration credentials on copies of the app
+
+A "Reset from parent" re-copies production's real integration tokens into a
+database served from a public URL. Three things stop that mattering, listed
+strongest first.
+
+**1. A copy of the app refuses to use a stored credential at all.**
+`src/lib/integration-credentials.ts` is the gate; every read of
+`integrationToken` calls `liveIntegrationsAllowed()` first. Integrations read
+as "not connected" on staging, previews and local development whatever is in
+the database, so a reset cannot reconnect them — the rule is in the code, not
+the data.
+
+It requires positive evidence of production rather than evidence of a copy, so
+a misconfiguration turns integrations off where they should be on, not on where
+they should be off. **`VERCEL_ENV` is `production` on both Vercel projects**, so
+it cannot tell them apart; `NEXT_PUBLIC_ENVIRONMENT_NAME` is what does, and it
+must be checked first. That is the same variable that draws the warning banner,
+deliberately: lose it and staging starts using live integrations, but the banner
+vanishes at the same moment, which is obvious to anyone looking at the site.
+
+`src/lib/integration-credentials-coverage.test.ts` fails CI if a file reads a
+credential without the gate — which is how a new integration would otherwise
+reintroduce the hole.
+
+Local development is included, because the `dev` branch is also a clone of
+production. `ALLOW_LIVE_INTEGRATIONS="yes-i-mean-production"` overrides it for
+the rare deliberate case. Never set that on a Vercel project.
+
+**2. Every staging deploy scrubs the rows.** `scripts/vercel-build.sh` runs
+`scripts/scrub-staging-tokens.mjs` after migrations when **both**
+`NEXT_PUBLIC_ENVIRONMENT_NAME` and `STAGING_DB_HOST` are set on the project. A
+forgotten reset is then cleaned up by the next merge instead of lingering.
+
+In a Vercel build the script reads the project's own `DATABASE_URL`; outside one
+it only ever reads `STAGING_DATABASE_URL`, so the fallback cannot fire on a
+laptop pointed at the dev branch. `STAGING_DB_HOST` must still match the host,
+which is what keeps this off the live project.
+
+The two failure modes differ on purpose: a scrub that *fails* with
+`STAGING_DB_HOST` set fails the build, because the identification is wrong; a
+*missing* `STAGING_DB_HOST` warns and carries on, because the feature is
+unconfigured rather than broken and layer 1 is the protection that matters.
+`src/lib/vercel-build-scrub.test.ts` holds both paths.
+
+⚠️ **`STAGING_DB_HOST` is not yet set on the staging project**, so layer 2 is
+currently skipping. Set it to the staging branch's Neon host to turn it on.
+
+**3. Still run `npm run db:scrub-staging` by hand after a reset.** The deploy
+hook shortens the window; it does not remove it.
 `src/lib/staging-scrub-guard.test.ts` holds the guard that stops that script
 running anywhere but staging.
 

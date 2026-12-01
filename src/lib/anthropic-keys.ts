@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret } from "@/lib/encryption";
+import { liveIntegrationsAllowed } from "@/lib/integration-credentials";
 
 /**
  * Per-office Anthropic API keys.
@@ -33,6 +34,10 @@ export async function storeAnthropicApiKey(
 }
 
 export async function getAnthropicApiKey(officeId: string): Promise<string | null> {
+  // isAnthropicConnected reads through this, so a copy of the app reports not
+  // connected as well as refusing to use the key.
+  if (!liveIntegrationsAllowed("Anthropic")) return null;
+
   const token = await prisma.integrationToken.findUnique({
     where: {
       officeId_provider: { officeId, provider: "anthropic" },

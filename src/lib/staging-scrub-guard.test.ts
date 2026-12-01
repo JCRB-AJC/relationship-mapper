@@ -40,7 +40,10 @@ function write(file: string, contents: string) {
   writeFileSync(path.join(dir, file), contents);
 }
 
-function run(): { code: number; output: string } {
+function run(extraEnv: Record<string, string> = {}): {
+  code: number;
+  output: string;
+} {
   const result = spawnSync("node", [SCRIPT], {
     cwd: dir,
     encoding: "utf8",
@@ -49,6 +52,9 @@ function run(): { code: number; output: string } {
       ...process.env,
       STAGING_DATABASE_URL: "",
       STAGING_DB_HOST: "",
+      DATABASE_URL: "",
+      VERCEL: "",
+      ...extraEnv,
     },
   });
 
@@ -114,6 +120,62 @@ describe("scrub-staging-tokens guard", () => {
 
     expect(code).not.toBe(0);
     expect(output).toContain("not a valid URL");
+  });
+
+  describe("inside a Vercel build", () => {
+    // The scrub now runs on every staging deploy, where there are no env files
+    // and the project's own DATABASE_URL is the staging branch. The positive
+    // host check is what keeps that from ever touching the live project.
+
+    it("ignores DATABASE_URL when not in a Vercel build", () => {
+      // The fallback must not fire on a laptop, where DATABASE_URL points at
+      // the Neon dev branch — a clone of production holding real donor data.
+      const { code, output } = run({ DATABASE_URL: urlFor(STAGING_HOST) });
+
+      expect(code).not.toBe(0);
+      expect(output).toContain("STAGING_DATABASE_URL is not set");
+    });
+
+    it("refuses the production database even in a Vercel build", () => {
+      // What this really proves: the live project cannot be scrubbed. It has
+      // no STAGING_DB_HOST, and if one were ever set wrongly the hosts would
+      // still have to match.
+      write(".env", "");
+
+      const { code, output } = run({
+        VERCEL: "1",
+        DATABASE_URL: urlFor(PROD_HOST),
+        STAGING_DB_HOST: STAGING_HOST,
+      });
+
+      expect(code).not.toBe(0);
+      expect(output).toContain("does not point at the staging branch");
+      expect(output).toContain("ep-live-11111111");
+    });
+
+    it("still requires STAGING_DB_HOST in a Vercel build", () => {
+      const { code, output } = run({
+        VERCEL: "1",
+        DATABASE_URL: urlFor(STAGING_HOST),
+      });
+
+      expect(code).not.toBe(0);
+      expect(output).toContain("STAGING_DB_HOST is not set on this Vercel project");
+      expect(output).toContain("vercel env add STAGING_DB_HOST");
+    });
+
+    it("gets past identification when DATABASE_URL is the staging branch", () => {
+      // Reaches the connection attempt rather than the guard, which is as far
+      // as a test without a real staging database can go.
+      const { output } = run({
+        VERCEL: "1",
+        DATABASE_URL: urlFor(STAGING_HOST),
+        STAGING_DB_HOST: STAGING_HOST,
+      });
+
+      expect(output).not.toContain("does not point at the staging branch");
+      expect(output).not.toContain("is not set");
+    });
   });
 
   it("treats the pooled and direct hosts as the same endpoint", () => {
