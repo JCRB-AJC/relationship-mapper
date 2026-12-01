@@ -151,6 +151,11 @@ describe("scrub-staging-tokens guard", () => {
       expect(code).not.toBe(0);
       expect(output).toContain("does not point at the staging branch");
       expect(output).toContain("ep-live-11111111");
+      // Named by where the value came from. Saying STAGING_DATABASE_URL here
+      // would send whoever reads the build log after a variable that is not
+      // set on the project.
+      expect(output).toContain("DATABASE_URL does not point");
+      expect(output).not.toContain("STAGING_DATABASE_URL does not point");
     });
 
     it("still requires STAGING_DB_HOST in a Vercel build", () => {

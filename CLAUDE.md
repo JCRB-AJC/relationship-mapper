@@ -319,8 +319,14 @@ The two failure modes differ on purpose: a scrub that *fails* with
 unconfigured rather than broken and layer 1 is the protection that matters.
 `src/lib/vercel-build-scrub.test.ts` holds both paths.
 
-⚠️ **`STAGING_DB_HOST` is not yet set on the staging project**, so layer 2 is
-currently skipping. Set it to the staging branch's Neon host to turn it on.
+`STAGING_DB_HOST` is set on the staging project (2026-11-30), so layer 2 is
+live. Never set it on the live project.
+
+One surprise worth knowing if you ever debug that script: importing
+`@prisma/client` loads the repo's `.env` into `process.env` as a side effect,
+whatever the working directory. So its lookups see the local `.env` even when
+run from elsewhere, and a test that needs to hide `STAGING_DATABASE_URL` has to
+set it to `""` rather than simply leave it unset.
 
 **3. Still run `npm run db:scrub-staging` by hand after a reset.** The deploy
 hook shortens the window; it does not remove it.

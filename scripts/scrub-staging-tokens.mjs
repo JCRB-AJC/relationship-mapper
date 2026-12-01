@@ -90,7 +90,19 @@ function fail(...lines) {
 // there are no env files to read. Deliberately narrow: outside a Vercel build
 // DATABASE_URL is never consulted, so running this on a laptop can only ever
 // hit the database STAGING_DATABASE_URL names.
+//
+// Worth knowing when reading the lookups below: importing @prisma/client above
+// loads the repo's .env into process.env as a side effect, wherever this runs
+// from. So `lookup` sees the repo's .env even with a different cwd, and the
+// env-file loop is a fallback rather than the main path. Harmless — on Vercel
+// the repo has no .env (it is gitignored) and dotenv never overwrites a value
+// the platform already set — but it does mean a test that wants to hide
+// STAGING_DATABASE_URL has to set it to "" rather than just unset it.
 const inVercelBuild = process.env.VERCEL === "1";
+
+const urlSource = lookup("STAGING_DATABASE_URL")
+  ? "STAGING_DATABASE_URL"
+  : "DATABASE_URL";
 
 const url =
   lookup("STAGING_DATABASE_URL") ?? (inVercelBuild ? lookup("DATABASE_URL") : null);
@@ -132,15 +144,18 @@ if (!expectedHost) {
 
 const actualHost = hostOf(url);
 if (!actualHost) {
-  fail(`STAGING_DATABASE_URL is not a valid URL: ${url.slice(0, 30)}...`);
+  fail(`${urlSource} is not a valid URL: ${url.slice(0, 30)}...`);
 }
 
 if (endpointOf(actualHost) !== endpointOf(expectedHost)) {
+  // Named by source, because in a staging build the value came from
+  // DATABASE_URL and saying STAGING_DATABASE_URL would send whoever is
+  // reading the build log looking for a variable that is not set.
   fail(
-    "Refusing to run: STAGING_DATABASE_URL does not point at the staging branch.",
+    `Refusing to run: ${urlSource} does not point at the staging branch.`,
     "",
     `  STAGING_DB_HOST expects: ${endpointOf(expectedHost)}`,
-    `  STAGING_DATABASE_URL is: ${endpointOf(actualHost)}`,
+    `  ${urlSource} is: ${endpointOf(actualHost)}`,
     "",
     "This script deletes rows. It will not do that to a database it cannot",
     "positively identify as staging."
