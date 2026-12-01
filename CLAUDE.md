@@ -75,6 +75,7 @@ branches and junk files from accumulating.
 |------------|--------------|
 | "Let's get started" / start of session / "start work" | `claude-helpers/Before Starting Work.md` |
 | "Save" / "commit" | `claude-helpers/Save My Changes Locally.md` |
+| "Put it on staging" / "let staff test it" / "put staging back" | `claude-helpers/Put It On Staging.md` |
 | "Push" / "deploy" / "push to live" | `claude-helpers/Deploy Changes to Live Site.md` |
 | "Something broke" / deploy failed / push rejected | `claude-helpers/If Something Goes Wrong.md` |
 | "Staging" / "test site" / "somewhere staff can try things" | `claude-helpers/Staging Site for Staff Testing.md` |
@@ -255,8 +256,10 @@ are public by default — no custom domain and no protection exception needed.
 
 How it is wired:
 
-- Deploys from `main`, so it runs exactly what is live. It is a safe sandbox,
-  not a preview of unreleased work.
+- Deploys from `main`, so by default it runs exactly what is live — a safe
+  sandbox rather than a preview of unreleased work. `npm run deploy:staging`
+  puts a branch on it on demand for staff testing (see below); the next merge
+  to `main` returns it to mirroring live.
 - **Preview deployments are disabled on that project**, so opening a PR does
   not build twice. Do not re-enable them; `vercel.json` cannot express this,
   because both projects read the same file.
@@ -273,6 +276,34 @@ How it is wired:
 - `VERCEL_ENV` is `production` in that project, so `scripts/vercel-build.sh`
   applies migrations to the **staging** branch on every deploy. That is
   correct and needs no special case.
+
+### Staff testing before release
+
+Staging deploys from `main`, which *is* production, so on its own it can never
+show staff anything before release. `npm run deploy:staging`
+(`scripts/deploy-to-staging.mjs`) closes that gap: it builds the current branch
+onto the staging project's production URL through Vercel's Git integration, so
+staging runs the candidate while the live site is untouched.
+
+```
+build it ──► "put it on staging" ──► staff test ──► "push to live" ──► PR ──► main ──► LIVE
+```
+
+- Deploys from **GitHub**, not from the local machine, so the branch must be
+  pushed and not ahead of its remote. The script refuses otherwise rather than
+  letting staff test the wrong code.
+- Refuses on `main` — staging already mirrors it. `-- --main` restores it.
+- Overrides `NEXT_PUBLIC_ENVIRONMENT_NAME` for that build only, so the banner
+  names the branch and a staff bug report is attributable. Still non-empty, so
+  the credential gate below stays shut.
+- The staging project id is hardcoded and the response is checked against it.
+  There is no code path to the live project.
+- Migrations apply to the **staging** database, so a schema change gets tested
+  too. One-way: if the migration is later rewritten, reset staging from parent.
+- Staff approval is not release approval. The normal PR flow still applies, and
+  Barry still gives the explicit go-ahead.
+
+`src/lib/deploy-to-staging-guard.test.ts` holds the refusals.
 
 ### Integration credentials on copies of the app
 

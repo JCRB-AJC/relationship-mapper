@@ -25,6 +25,7 @@
     "db:import:legacy-sqlite": "npm run guard:db && tsx scripts/migrate-sqlite-to-postgres.ts",
     "db:encrypt-tokens": "tsx scripts/encrypt-integration-tokens.ts",
     "db:scrub-staging": "node scripts/scrub-staging-tokens.mjs",
+    "deploy:staging": "node scripts/deploy-to-staging.mjs",
     "db:studio": "npm run guard:db && prisma studio",
     "setup": "npm run guard:db && prisma db push && tsx prisma/seed.ts",
     "postinstall": "prisma generate"
