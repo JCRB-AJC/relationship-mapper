@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { centsToDollars, dollarsToCents } from "@/lib/currency";
 import SeatReducePicker, { type NamedInvite } from "@/components/fundraisers/SeatReducePicker";
+import { sponsoredSeatsForLevel } from "@/lib/donation-seats";
 
 export interface EditableDonation {
   id: string;
@@ -170,7 +171,15 @@ export default function EditDonationModal({
     const levelChanged = (levelId || null) !== (donation.sponsorshipLevelId ?? null);
     const group = donation.partner?.organizationName ?? donation.donorName ?? null;
     if (levelChanged && eventId && group) {
-      const newSeats = sponsorshipLevels.find((l) => l.id === levelId)?.seats ?? null;
+      // Shared with the API so the two agree on what clearing the level means.
+      // Looking the level up by id alone would miss when cleared (levelId is
+      // ""), leave newSeats null and skip this whole check — the API would then
+      // clear the group's TBD seats with nothing on screen about the named
+      // guests left behind. That was the client half of issue #75.
+      const newSeats = sponsoredSeatsForLevel(
+        sponsorshipLevels.find((l) => l.id === levelId)?.seats ?? null,
+        !levelId
+      );
       if (newSeats != null) {
         try {
           const res = await fetch(`/api/events/${eventId}/invites`);

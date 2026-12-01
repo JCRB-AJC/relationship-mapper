@@ -4,6 +4,7 @@ import { requireNonConnector, requireAdmin } from "@/lib/api-auth";
 import { requireOfficeAccess, requireOfficeAccessAll } from "@/lib/office-scope";
 import { recordDonationChange } from "@/lib/donation-audit";
 import { resolveDonatedAt } from "@/lib/donation-date";
+import { recomputeSeatsForLevel, sponsoredSeatsForLevel } from "@/lib/donation-seats";
 import { validateBody, updateDonationSeatsSchema, editDonationSchema } from "@/lib/validations";
 import { handleApiError, notFound } from "@/lib/api-error";
 import { recalcFundraiserTotal } from "@/lib/fundraiser-total";
@@ -180,43 +181,35 @@ export async function PUT(
     if (data.isAnonymous !== undefined) updateData.isAnonymous = data.isAnonymous;
     if (data.notes !== undefined) updateData.notes = data.notes || null;
 
-    // Changing the sponsorship level resets the included (sponsored) seat count
-    // and the assumed estimate when those were still tracking the level. The
-    // "Using" count follows the new level too — UNLESS it was deliberately set
-    // below the sponsored number, in which case we keep that choice (only
-    // clamping it down if the new level has fewer seats). Any change to "Using"
-    // is mirrored onto the linked event's placeholder seats.
+    // Changing the sponsorship level re-syncs the seat counts — see
+    // recomputeSeatsForLevel for which fields follow the level and which are
+    // left alone. Any change to "Using" is mirrored onto the linked event's
+    // placeholder seats further down.
     let reconcileSeatsUsed: number | null = null;
     const levelChanged =
       data.sponsorshipLevelId !== undefined &&
       (data.sponsorshipLevelId || null) !== existing.sponsorshipLevelId;
     if (levelChanged) {
       updateData.sponsorshipLevelId = data.sponsorshipLevelId || null;
+
+      // sponsoredSeatsForLevel is shared with the Edit Donation modal so the
+      // two cannot disagree about what clearing the level means — they did,
+      // and that was issue #75.
+      let levelSeats: number | null = null;
       if (data.sponsorshipLevelId) {
         const level = await prisma.sponsorshipLevel.findUnique({
           where: { id: data.sponsorshipLevelId },
           select: { seats: true },
         });
-        if (level?.seats != null) {
-          const newSponsored = level.seats;
-          updateData.sponsoredSeats = newSponsored;
-          if (existing.assumedSeats == null || existing.assumedSeats === existing.sponsoredSeats) {
-            updateData.assumedSeats = newSponsored;
-          }
-          // Preserve a manually reduced "Using" count; otherwise follow the level.
-          const oldUsing = existing.seatsUsed;
-          let newUsing: number;
-          if (oldUsing != null && oldUsing !== existing.sponsoredSeats) {
-            newUsing = Math.min(oldUsing, newSponsored);
-          } else {
-            newUsing = newSponsored;
-          }
-          if (newUsing !== oldUsing) {
-            updateData.seatsUsed = newUsing;
-            reconcileSeatsUsed = newUsing;
-          }
-        }
+        levelSeats = level?.seats ?? null;
       }
+
+      const recomputed = recomputeSeatsForLevel(
+        existing,
+        sponsoredSeatsForLevel(levelSeats, !data.sponsorshipLevelId)
+      );
+      Object.assign(updateData, recomputed.updates);
+      reconcileSeatsUsed = recomputed.reconcileSeatsUsed;
     }
 
     const amountDelta = data.amount !== undefined ? data.amount - existing.amount : 0;
