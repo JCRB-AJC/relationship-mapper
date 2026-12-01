@@ -43,7 +43,13 @@ const STAGING_URL = "https://relationship-mapper-staging-jcrb-ajc.vercel.app";
 const MAX_LABEL = 28;
 
 function sh(command) {
-  return execSync(command, { encoding: "utf8" }).trim();
+  // stderr is captured rather than inherited: the Vercel CLI plugin writes a
+  // hint line there on every call, which otherwise scatters itself through the
+  // progress output. On failure it is re-attached to the thrown error below.
+  return execSync(command, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 function fail(...lines) {
@@ -63,6 +69,14 @@ function api(endpoint, method, body) {
   }
   try {
     return JSON.parse(sh(args.join(" ")));
+  } catch (error) {
+    // Without this the only thing printed is "Command failed", with Vercel's
+    // actual explanation swallowed by the captured stderr above.
+    const detail = (error.stderr || error.stdout || error.message)
+      .toString()
+      .replace(/<claude-code-hint[^>]*\/>/g, "")
+      .trim();
+    fail(`Vercel API call failed (${method} ${endpoint.split("?")[0]}):`, "", detail.slice(0, 800));
   } finally {
     if (file) unlinkSync(file);
   }
