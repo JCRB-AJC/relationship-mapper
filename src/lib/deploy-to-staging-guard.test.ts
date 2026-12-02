@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,11 +61,38 @@ afterEach(() => {
   rmSync(path.dirname(dir), { recursive: true, force: true });
 });
 
+/**
+ * spawnSync blocks the thread, so vitest's per-test timeout cannot interrupt
+ * it: a script that stalls hangs the whole job instead of failing it. That
+ * happened on CI on 2026-12-02 — a 36-second job sat for 11 minutes.
+ *
+ * `result.error` is surfaced rather than folded into the exit code because on a
+ * timeout `status` is null, so `status ?? -1` reads as an ordinary non-zero
+ * exit. In practice the assertions on `output` do notice — checked by stalling
+ * a script with the timeout in place but this throw removed, and the cases
+ * still failed. What they report, though, is a confusing content mismatch that
+ * sends you looking at the wrong thing. This says plainly that the script never
+ * finished.
+ */
+// Above the spawn timeout below, so when a script stalls the thrown error is
+// what gets reported rather than a generic vitest timeout.
+vi.setConfig({ testTimeout: 25_000 });
+
+const SCRIPT_TIMEOUT_MS = 15_000;
+
 function run(): { code: number; output: string } {
   const result = spawnSync("node", [SCRIPT], {
     cwd: dir,
     encoding: "utf8",
+    timeout: SCRIPT_TIMEOUT_MS,
   });
+
+  if (result.error) {
+    throw new Error(
+      `the script did not complete (${result.error.message}) — this is a hang ` +
+        "or a spawn failure, not a refusal"
+    );
+  }
 
   return {
     code: result.status ?? -1,
