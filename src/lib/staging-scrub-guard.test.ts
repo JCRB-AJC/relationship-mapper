@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,11 +47,30 @@ function write(file: string, contents: string) {
  * Neon hostname, so they waited on DNS and failed intermittently at the 5s
  * timeout. Nothing here touches the network now.
  */
+/**
+ * spawnSync blocks the thread, so vitest's per-test timeout cannot interrupt
+ * it: a stalled script hangs the job rather than failing it.
+ *
+ * `result.error` is surfaced rather than folded into the exit code because on a
+ * timeout `status` is null, so `status ?? -1` reads as an ordinary non-zero
+ * exit. In practice the assertions on `output` do notice — checked by stalling
+ * a script with the timeout in place but this throw removed, and the cases
+ * still failed. What they report, though, is a confusing content mismatch that
+ * sends you looking at the wrong thing. This says plainly that the script never
+ * finished.
+ */
+// Above the spawn timeout below, so when a script stalls the thrown error is
+// what gets reported rather than a generic vitest timeout.
+vi.setConfig({ testTimeout: 25_000 });
+
+const SCRIPT_TIMEOUT_MS = 15_000;
+
 function run(
   extraEnv: Record<string, string> = {},
   checkOnly = false
 ): { code: number; output: string } {
   const result = spawnSync("node", checkOnly ? [SCRIPT, "--check-only"] : [SCRIPT], {
+    timeout: SCRIPT_TIMEOUT_MS,
     cwd: dir,
     encoding: "utf8",
     // Strip inherited values so the fixture files are the only source.
@@ -64,6 +83,13 @@ function run(
       ...extraEnv,
     },
   });
+
+  if (result.error) {
+    throw new Error(
+      `the script did not complete (${result.error.message}) — this is a hang ` +
+        "or a spawn failure, not a refusal"
+    );
+  }
 
   return {
     code: result.status ?? -1,
