@@ -10,13 +10,15 @@
 // the integrations read as simply not connected, which the app handles.
 //
 // This also runs automatically on every staging deploy, from
-// scripts/vercel-build.sh, so a forgotten reset is cleaned up by the next
-// merge rather than lingering. Still run it by hand straight after a reset —
-// the deploy hook shortens the window, it does not remove it.
+// scripts/vercel-build.sh, so a forgotten reset is cleaned up by the next merge
+// to main. Running it by hand after a reset just brings that forward.
 //
-// Belt and braces either way: src/lib/integration-credentials.ts stops a copy
-// of the app from USING a stored credential at all, so even an un-scrubbed
-// staging database cannot reach the real Zeffy or QuickBooks account.
+// It is hygiene, not protection, and nothing depends on it having been run:
+// src/lib/integration-credentials.ts stops a copy of the app from USING a
+// stored credential at all, so an un-scrubbed staging database cannot reach the
+// real Zeffy or QuickBooks account either way. Do not describe a window of
+// exposure — there is none for using the credentials, only for rows sitting in
+// a table that staging cannot decrypt and the gate will not read.
 //
 // Usage: npm run db:scrub-staging
 //
@@ -160,6 +162,21 @@ if (endpointOf(actualHost) !== endpointOf(expectedHost)) {
     "This script deletes rows. It will not do that to a database it cannot",
     "positively identify as staging."
   );
+}
+
+// --check-only stops here: the identification passed, so report it and exit
+// without connecting or deleting anything. Two reasons it exists:
+//
+//   - it makes the guard above testable on its own. The tests that assert a
+//     correct connection string gets PAST the guard used to let the script run
+//     on to a real connection attempt against a fake Neon hostname, so they
+//     depended on DNS timing and failed intermittently at 5s.
+//   - it is a safe way to check this machine's configuration is right without
+//     touching the database: npm run db:scrub-staging -- --check-only
+if (process.argv.includes("--check-only")) {
+  console.log(`Identified: ${endpointOf(actualHost)} (staging) — from ${urlSource}`);
+  console.log("--check-only: nothing connected, nothing deleted.");
+  process.exit(0);
 }
 
 const prisma = new PrismaClient({ datasources: { db: { url } } });
