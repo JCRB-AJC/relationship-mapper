@@ -359,10 +359,29 @@ whatever the working directory. So its lookups see the local `.env` even when
 run from elsewhere, and a test that needs to hide `STAGING_DATABASE_URL` has to
 set it to `""` rather than simply leave it unset.
 
-**3. Still run `npm run db:scrub-staging` by hand after a reset.** The deploy
-hook shortens the window; it does not remove it.
+**3. `npm run db:scrub-staging` removes the rows on demand.** Hygiene, not
+protection, and **nobody has to remember it**. Layer 1 is what stops a copy
+using a credential, and it does not depend on this having been run; layer 2
+clears the rows at the next merge to `main`. Run it after a reset only to have
+them gone immediately rather than at the next deploy.
+
+Do not describe a window of exposure here, because there isn't one for *using*
+the credentials — only encrypted rows sitting in a table that staging cannot
+decrypt and the gate will not read. An earlier version of this section said the
+deploy hook "shortens the window; it does not remove it", which read back as
+urgency and produced exactly that overstatement to Barry on 2026-12-02: he was
+told staging had held working keys to the live Zeffy account for a few minutes.
+It had not.
+
+`npm run db:scrub-staging -- --check-only` reports which database it would act
+on and exits without connecting or deleting — a safe way to confirm a machine's
+configuration.
+
 `src/lib/staging-scrub-guard.test.ts` holds the guard that stops that script
-running anywhere but staging.
+running anywhere but staging. Its cases use `--check-only`: letting a correct
+connection string run on to a real connection attempt against a fixture
+hostname made them wait on DNS, which failed intermittently at the 5s timeout
+and would have broken CI on unrelated PRs. No test here touches the network.
 
 ### Database Migrations
 

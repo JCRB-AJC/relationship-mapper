@@ -67,9 +67,10 @@ cannot positively identify as staging.
 - The scrub also runs **automatically on every staging deploy**, so the rows
   are cleared the next time anything merges to `main`.
 
-Running it by hand is still the tidiest thing to do — it removes the rows
-straight away rather than at the next deploy — but it is no longer the only
-thing standing between a reset and a problem.
+Running it by hand is still the tidiest thing to do — it clears the rows now
+rather than at the next deploy — but it is optional, and skipping it leaves you
+exposed to nothing. The staging site could not use those credentials either
+way.
 
 ## Things worth knowing
 

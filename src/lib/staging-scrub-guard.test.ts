@@ -40,11 +40,18 @@ function write(file: string, contents: string) {
   writeFileSync(path.join(dir, file), contents);
 }
 
-function run(extraEnv: Record<string, string> = {}): {
-  code: number;
-  output: string;
-} {
-  const result = spawnSync("node", [SCRIPT], {
+/**
+ * `checkOnly` stops the script once identification has passed, instead of
+ * letting it go on to open a connection. The cases that assert a *correct*
+ * connection string gets past the guard used to do the latter, against a fake
+ * Neon hostname, so they waited on DNS and failed intermittently at the 5s
+ * timeout. Nothing here touches the network now.
+ */
+function run(
+  extraEnv: Record<string, string> = {},
+  checkOnly = false
+): { code: number; output: string } {
+  const result = spawnSync("node", checkOnly ? [SCRIPT, "--check-only"] : [SCRIPT], {
     cwd: dir,
     encoding: "utf8",
     // Strip inherited values so the fixture files are the only source.
@@ -170,29 +177,33 @@ describe("scrub-staging-tokens guard", () => {
     });
 
     it("gets past identification when DATABASE_URL is the staging branch", () => {
-      // Reaches the connection attempt rather than the guard, which is as far
-      // as a test without a real staging database can go.
-      const { output } = run({
-        VERCEL: "1",
-        DATABASE_URL: urlFor(STAGING_HOST),
-        STAGING_DB_HOST: STAGING_HOST,
-      });
+      const { code, output } = run(
+        {
+          VERCEL: "1",
+          DATABASE_URL: urlFor(STAGING_HOST),
+          STAGING_DB_HOST: STAGING_HOST,
+        },
+        true
+      );
 
+      expect(code).toBe(0);
+      expect(output).toContain("Identified: " + STAGING_HOST.split(".")[0]);
+      expect(output).toContain("from DATABASE_URL");
       expect(output).not.toContain("does not point at the staging branch");
-      expect(output).not.toContain("is not set");
     });
   });
 
   it("treats the pooled and direct hosts as the same endpoint", () => {
     // Neon gives a pooled host (…-pooler.…) and a direct one. They are the
     // same branch, so a pooled URL against a direct STAGING_DB_HOST must not
-    // be read as pointing somewhere else. This case gets PAST the guard, so
-    // it then fails on the connection rather than on identification.
+    // be read as pointing somewhere else.
     const pooled = urlFor(STAGING_HOST.replace(/^([^.]*)\./, "$1-pooler."));
     write(".env", `STAGING_DB_HOST="${STAGING_HOST}"\nSTAGING_DATABASE_URL="${pooled}"\n`);
 
-    const { output } = run();
+    const { code, output } = run({}, true);
 
+    expect(code).toBe(0);
+    expect(output).toContain("Identified: " + STAGING_HOST.split(".")[0]);
     expect(output).not.toContain("does not point at the staging branch");
   });
 });
